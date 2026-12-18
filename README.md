@@ -1,0 +1,52 @@
+# Dinbox TV for Windows
+
+An independent Windows x64 client for Dinbox subscribers. Sign in through the Dinbox portal to browse your channel guide, watch live TV and replay available programmes. Channel access, picture quality and archive availability depend on your subscription and the provider.
+
+## Download
+
+Choose one edition. Both use the same app, channel artwork and local profile.
+
+| Edition | Size | How to use it |
+| --- | ---: | --- |
+| [Online installer](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV-OnlineSetup.exe) | 4.77 MB | Installs for your Windows account. Downloads the player and any missing Microsoft runtimes, about 145–659 MB. |
+| [Standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV.exe) | 570.63 MB | Includes the runtimes. The first launch unpacks about 1.24 GB into your local cache. |
+
+The Windows binaries are unsigned. [Release notes and SHA-256 checksums](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest) are available with each download. Both editions need internet access to use Dinbox.
+
+## Getting started
+
+1. Close any other running copy of Dinbox TV. Run the installer or open the standalone executable.
+2. Choose **Log in with Dinbox** and complete sign-in in the app. The TV guide fills in automatically.
+3. Select a channel to watch live, or choose a past programme with an archive indicator. Double-click video for full screen. Move the pointer to the left edge for channels or to the top for controls.
+
+The guide includes favourites, automatic resume and archive filters. Adaptive downloading adjusts how many parts of a stream are fetched in parallel. Picture quality depends on the available feed.
+
+Playback uses HTTPS first. **Allow HTTP fallback** is off by default. Enabling it can expose temporary playback links and video to others on the network. Account and guide requests continue over HTTPS.
+
+Read the [user guide](SignalTV-v3-WebView2/README.md) for playback settings, diagnostics and troubleshooting. If reporting an issue, remove account details, device identifiers and signed playback links.
+
+## Build from source
+
+The two editions share a WPF project. Its folder names retain the earlier Signal TV name. Use Windows x64, PowerShell 7 and the .NET 10 SDK. The standalone build targets SDK 10.0.116. The online installer also requires Inno Setup 6. The scripts download dependencies during the build.
+
+```powershell
+cd SignalTV-v3-WebView2
+.\Publish-Online.ps1
+.\Publish-Standalone.ps1
+```
+
+The installer is written to the repository root. The standalone executable is written to `SignalTV-v3-WebView2\bin\Standalone`. Run either the installed app or the standalone EXE with `--check-bundle` to check the logos, player and browser offline.
+
+### Tests
+
+Run from the repository root with the .NET SDK and Node.js installed.
+
+```powershell
+dotnet run --project .\SignalTV-v3-WebView2-Tests\Checks.csproj -c Release -- --script identity-test.js
+node .\SignalTV-v3-WebView2-Tests\identity.cjs identity-test.js
+node .\SignalTV-v3-WebView2-Tests\archive.cjs
+```
+
+## Credits
+
+This is an independent project. Dinbox and the channel brands belong to their respective owners. See [channel artwork sources](SignalTV-v3-WebView2/Logo-sources.md) and [Dinbox for Windows](https://github.com/tassadaru/Dinbox-Windows) for the app icon and streaming reference. Playback uses VideoLAN LibVLC and Microsoft Edge WebView2. Both distributions include third-party notices.

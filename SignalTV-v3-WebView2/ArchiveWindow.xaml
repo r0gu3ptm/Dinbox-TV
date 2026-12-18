@@ -1,0 +1,80 @@
+<Window x:Class="SignalTV.ArchiveWindow" x:ClassModifier="internal"
+        xmlns:local="clr-namespace:SignalTV"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dinbox TV · 7-day archive" Icon="Assets/Dinbox.ico" Width="780" Height="680" MinWidth="600" MinHeight="450"
+        WindowStartupLocation="CenterOwner" ThemeMode="Dark" Background="#0E131C" Foreground="#EEF3FA"
+        FontFamily="Segoe UI" FontSize="14" ShowInTaskbar="False">
+    <Grid Margin="23,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+            <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="←  TV guide" IsCancel="True" Padding="14,5"/>
+            <TextBlock Text="7-day archive" FontSize="26" FontWeight="SemiBold"/>
+        </DockPanel>
+        <Grid Grid.Row="1" Margin="0,17,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="162"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="Stations" Style="{StaticResource ArchivePicker}" MinHeight="42" TextSearch.TextPath="Name" VirtualizingPanel.IsVirtualizing="True"
+                      ScrollViewer.CanContentScroll="True" HorizontalContentAlignment="Stretch"
+                      SelectionChanged="LoadChannel" AutomationProperties.Name="Archive channel">
+                <ComboBox.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                </ComboBox.ItemsPanel>
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <local:ChannelLogo Width="40" Height="24" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Grid.Column="1" x:Name="Days" Style="{StaticResource ArchivePicker}" Margin="10,0" SelectionChanged="Filter"
+                      AutomationProperties.Name="Archive day"/>
+            <Grid Grid.Column="2">
+                <TextBox x:Name="Search" Padding="10,0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Border}"
+                         Foreground="{StaticResource Ink}" VerticalContentAlignment="Center" TextChanged="Filter"
+                         AutomationProperties.Name="Search recordings"/>
+                <TextBlock x:Name="Hint" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0"
+                           Text="Search recordings" Foreground="#A4B3C7"/>
+            </Grid>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="Status" Foreground="#A4B3C7" Margin="0,12" TextWrapping="Wrap"/>
+        <ListBox Grid.Row="3" x:Name="Recordings" Background="#131D2B" BorderBrush="#2B384A"
+                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 SelectionChanged="SelectShow" AutomationProperties.Name="Recorded programmes">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="6,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="118"/>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Day}" Foreground="#B0BFD1"/>
+                        <TextBlock Grid.Column="1" Text="{Binding TimeRange}" Foreground="#70E4CF"/>
+                        <TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <DockPanel Grid.Row="4" Margin="0,15,0,0">
+            <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="▶  Watch replay" x:Name="Watch" IsEnabled="False" Click="Play"
+                    VerticalAlignment="Center" IsDefault="True" Padding="15,9" Margin="15,0,0,0"
+                    Background="#70E4CF" Foreground="#0E131C" FontWeight="SemiBold"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Description" TextWrapping="Wrap" MaxHeight="60" Foreground="#A4B3C7" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

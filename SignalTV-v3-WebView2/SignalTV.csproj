@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DinboxTV</AssemblyName>
+    <RootNamespace>SignalTV</RootNamespace>
+    <Product>Dinbox TV</Product>
+    <AssemblyTitle>Dinbox TV</AssemblyTitle>
+    <Description>Dinbox TV for Windows</Description>
+    <ApplicationIcon>Assets\Dinbox.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\Dinbox.ico" />
+    <Resource Include="Assets\Dinbox.png" />
+    <EmbeddedResource Include="ChannelLogos.zip" LogicalName="SignalTV.ChannelLogos.zip" Condition="'$(DinboxOnline)' != 'true'" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+  <Import Project="Standalone.targets" Condition="'$(DinboxStandalone)' == 'true'" />
+  <PropertyGroup Condition="'$(DinboxOnline)' == 'true'">
+    <DefineConstants>$(DefineConstants);DINBOX_STANDALONE;DINBOX_ONLINE</DefineConstants>
+    <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>Runtime</AppHostRelativeDotNet>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DinboxOnline)' == 'true'">
+    <EmbeddedResource Include="obj\OnlineSetup\GuideLogos.zip" LogicalName="SignalTV.ChannelLogos.zip" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,471 @@
+<Window x:Class="SignalTV.MainWindow"
+        xmlns:local="clr-namespace:SignalTV"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dinbox TV" Icon="Assets/Dinbox.ico" Width="1280" Height="820" MinWidth="850" MinHeight="620" ThemeMode="Dark"
+        WindowStartupLocation="CenterScreen" Background="#0E131C" Foreground="#EEF3FA"
+        FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        </Style>
+        <Style x:Key="GuideButton" TargetType="Button" BasedOn="{StaticResource ControlButton}">
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="5" ClipToBounds="True"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="60"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border x:Name="GuideBar" Visibility="Collapsed" BorderBrush="#252F3D" BorderThickness="0,0,0,1" Background="#111822" Padding="28,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="#202938"
+                        BorderBrush="#334055" BorderThickness="1" CornerRadius="13" Padding="10,4">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="6" Height="6" Fill="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Text="Signed in" Foreground="{StaticResource Accent}" FontSize="12"/>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="PortalButton" DockPanel.Dock="Right" Content="Dinbox portal" IsEnabled="False"
+                        Style="{StaticResource ControlButton}" Margin="0,0,10,0" Click="OpenPortal"
+                        VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="Playback" Click="ManagePlayback"
+                        Style="{StaticResource ControlButton}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <CheckBox DockPanel.Dock="Right" x:Name="ResumeToggle" Content="Resume live TV"
+                          Margin="0,0,20,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                          Foreground="{StaticResource Ink}" Click="ChangeResume"
+                          ToolTip="On startup, connect to Dinbox and play your last channel live"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image Source="Assets/Dinbox.png" Width="90" Height="30" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="Dinbox TV" FontSize="17" FontWeight="SemiBold" Margin="11,0,0,0"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid x:Name="Welcome" Grid.RowSpan="2" ClipToBounds="True">
+            <Grid.Background>
+                <RadialGradientBrush Center="0.79,0.42" GradientOrigin="0.79,0.42" RadiusX="0.79" RadiusY="0.85">
+                    <GradientStop Color="#17434A" Offset="0"/>
+                    <GradientStop Color="#102331" Offset="0.51"/>
+                    <GradientStop Color="#0C1420" Offset="1"/>
+                </RadialGradientBrush>
+            </Grid.Background>
+            <Viewbox Margin="42,32" Stretch="Uniform" MaxWidth="1500" MaxHeight="890">
+                <Grid Width="1110" Height="550">
+                    <StackPanel Width="436" HorizontalAlignment="Left" Margin="26,0,0,0" VerticalAlignment="Center">
+                        <Image Source="Assets/Dinbox.png" Width="190" Height="64" Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Welcome to" FontSize="55" FontWeight="SemiBold" Margin="0,25,0,0"/>
+                        <TextBlock Text="Dinbox TV" FontSize="68" FontWeight="Bold" Foreground="#FF7947" Margin="-2,-14,0,0"/>
+                        <TextBlock x:Name="WelcomeText" FontSize="19" Foreground="#B4C7D6" TextWrapping="Wrap" LineHeight="29"
+                                   Margin="1,17,30,0" Text="Watch your live channels, browse the TV guide and catch up on seven days of replays."/>
+                        <Button x:Name="LoginButton" Style="{StaticResource ControlButton}" HorizontalAlignment="Left"
+                                Margin="0,34,0,0" Padding="24,14" Background="#FF7947" BorderBrush="#FF7947"
+                                Click="ConnectDinbox" AutomationProperties.Name="Log in with Dinbox">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Log in with Dinbox" Foreground="#0C2A30" FontSize="17" FontWeight="SemiBold"/>
+                                <Path Data="M0,7 H17 M10,0 L17,7 L10,14" Stroke="#0C2A30" StrokeThickness="2"
+                                      VerticalAlignment="Center" Margin="24,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel x:Name="LoginProgress" Orientation="Horizontal" Margin="0,34,0,0" Height="52" Visibility="Collapsed">
+                            <ProgressBar IsIndeterminate="True" Width="155" Height="5" Foreground="{StaticResource Accent}"
+                                         Background="#23414A" VerticalAlignment="Center"/>
+                            <Button x:Name="CancelLogin" Style="{StaticResource ControlButton}" Content="Cancel"
+                                    Margin="16,0,0,0" VerticalAlignment="Center" Click="CancelConnection"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Canvas Width="620" Height="460" VerticalAlignment="Center" HorizontalAlignment="Right" IsHitTestVisible="False">
+                        <Ellipse Width="454" Height="454" Canvas.Left="87" Canvas.Top="3" Stroke="#2AFFFFFF" StrokeThickness="1"/>
+                        <Ellipse Width="528" Height="528" Canvas.Left="50" Canvas.Top="-34" Stroke="#14FFFFFF"/>
+                        <Rectangle Canvas.Left="62" Canvas.Top="76" Width="516" Height="310" RadiusX="24" RadiusY="24"
+                                   Fill="#0B1826" Stroke="#416370" StrokeThickness="2">
+                            <Rectangle.RenderTransform><RotateTransform Angle="-7" CenterX="258" CenterY="155"/></Rectangle.RenderTransform>
+                        </Rectangle>
+                        <Rectangle Canvas.Left="44" Canvas.Top="69" Width="532" Height="321" RadiusX="23" RadiusY="23"
+                                   Fill="#101E29" Stroke="#629395" StrokeThickness="2"/>
+                        <Canvas Canvas.Left="55" Canvas.Top="80" Width="510" Height="299">
+                            <Canvas.Clip><RectangleGeometry Rect="0,0,510,299" RadiusX="14" RadiusY="14"/></Canvas.Clip>
+                            <Canvas.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.18,1">
+                                    <GradientStop Color="#253764" Offset="0"/>
+                                    <GradientStop Color="#48719C" Offset="0.25"/>
+                                    <GradientStop Color="#EE9383" Offset="0.59"/>
+                                    <GradientStop Color="#FFD99D" Offset="0.75"/>
+                                </LinearGradientBrush>
+                            </Canvas.Background>
+                            <Ellipse Canvas.Left="250" Canvas.Top="21" Width="184" Height="184">
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#A8FFE9A4"/>
+                                        <GradientStop Color="#00FFC788" Offset="1"/>
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Ellipse Canvas.Left="306" Canvas.Top="77" Width="72" Height="72" Fill="#FFE8AE"/>
+                            <Path Fill="#99FFF1DC" Data="M0,94 L117,91 179,95 Z M369,106 L454,103 510,105 Z M202,121 L280,119 352,122 Z"/>
+                            <Path Fill="#856686" Data="M0,175 L77,123 117,137 174,106 219,130 240,124 313,163 374,132 411,139 477,100 510,122 V230 H0 Z"/>
+                            <Path Fill="#3D5274" Data="M0,152 L46,144 93,113 129,145 165,151 195,168 273,183 378,156 411,162 492,109 510,116 V218 H0 Z"/>
+                            <Path Fill="#233E59" Data="M0,88 L66,137 90,143 132,167 175,172 265,200 H0 Z M510,130 L451,155 414,161 383,183 311,200 H510 Z"/>
+                            <Rectangle Width="510" Height="104" Canvas.Top="195">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#E7A090"/><GradientStop Color="#59719A" Offset=".2"/>
+                                        <GradientStop Color="#173450" Offset=".65"/><GradientStop Color="#101E2F" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Path Stroke="#AAFFD6A3" StrokeThickness="2" Data="M304,197 H371 M316,201 H356 M303,206 H367 M325,211 H362 M312,218 H351 M333,224 H373"/>
+                            <Path Fill="#10273B" Data="M0,144 L28,158 76,166 98,180 161,195 237,204 86,209 170,224 135,230 215,252 300,299 H0 Z M510,158 L467,181 397,196 367,200 464,204 405,222 510,260 Z"/>
+                            <Path Fill="#0C192A" Data="M510,193 L468,207 447,213 425,233 365,244 277,274 0,244 V299 H510 Z"/>
+                            <Ellipse Width="76" Height="76" Canvas.Left="217" Canvas.Top="107" Fill="#CA102331" Stroke="#B0FFFFFF" StrokeThickness="1.5"/>
+                            <Path Canvas.Left="246" Canvas.Top="130" Data="M0,0 L25,15 L0,30 Z" Fill="#F2FFFC"/>
+                            <Rectangle Width="450" Height="4" RadiusX="2" RadiusY="2" Canvas.Left="30" Canvas.Top="268" Fill="#50677B"/>
+                            <Rectangle Width="183" Height="4" RadiusX="2" RadiusY="2" Canvas.Left="30" Canvas.Top="268" Fill="{StaticResource Accent}"/>
+                            <Ellipse Width="12" Height="12" Canvas.Left="207" Canvas.Top="264" Fill="{StaticResource Accent}"/>
+                        </Canvas>
+                        <Border Canvas.Left="19" Canvas.Top="48" Background="#142838" BorderBrush="#406372" BorderThickness="1"
+                                Padding="16,9" CornerRadius="12">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="10" Height="10" Fill="#FF897E" Margin="0,0,9,0"/>
+                                <TextBlock Text="LIVE" FontSize="15" FontWeight="Bold"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Canvas.Left="490" Canvas.Top="344" Background="#18383E" BorderBrush="#44847D"
+                                BorderThickness="1" CornerRadius="20" Width="86" Height="86">
+                            <Path Data="M5,15 A19,19 0 1 1 7,33 M5,1 V15 H19 M24,10 V23 L33,28"
+                                  Stroke="{StaticResource Accent}" StrokeThickness="3.5" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Canvas>
+                </Grid>
+            </Viewbox>
+        </Grid>
+        <Border x:Name="PortalHost" Grid.RowSpan="2" Visibility="Hidden" Background="#0E131C"/>
+        <TextBlock x:Name="GuideLoading" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center"
+                   VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="18"
+                   Text="Signed in. Waiting for channels from Dinbox…"/>
+        <Grid x:Name="GuideBody" Visibility="Collapsed" Grid.Row="1" Margin="28,19,28,22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Margin="0,0,0,15">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ControlButton}" Content="‹" FontSize="19"
+                            AutomationProperties.Name="Previous day" Click="PreviousDay"/>
+                    <TextBlock x:Name="DateHeading" MinWidth="126" TextAlignment="Center" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" FontWeight="SemiBold" Padding="8,0"/>
+                    <Button Style="{StaticResource ControlButton}" Content="›" FontSize="19"
+                            AutomationProperties.Name="Next day" Click="NextDay"/>
+                    <Button Style="{StaticResource ControlButton}" Content="Now" Margin="9,0,0,0" Click="JumpToNow"
+                            Background="#203833" Foreground="{StaticResource Accent}" BorderBrush="#3F6C62"/>
+                </StackPanel>
+                <TextBlock Text="TV guide" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <Border x:Name="ProgrammeDetails" Grid.Row="1" BorderBrush="#2E4B52" BorderThickness="1" CornerRadius="12"
+                    Padding="19,14" Margin="0,0,0,16">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.5">
+                        <GradientStop Color="#1B3538" Offset="0"/>
+                        <GradientStop Color="#17282E" Offset="0.49"/>
+                        <GradientStop Color="#171F2D" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="270"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,22,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Background="#264942" CornerRadius="4" Padding="7,3" Margin="0,0,9,0">
+                                <TextBlock x:Name="ProgrammeState" Foreground="{StaticResource Accent}" FontSize="11" FontWeight="SemiBold"/>
+                            </Border>
+                            <TextBlock x:Name="ProgrammeMeta" Foreground="#C4D3DF" VerticalAlignment="Center" FontSize="13"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ProgrammeTitle" FontSize="29" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="ProgrammeDescription" Foreground="#BBCAD7" TextWrapping="Wrap"
+                                   FontSize="13" Margin="0,3,0,0" MaxHeight="42"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" BorderBrush="#354854" BorderThickness="1,0,0,0" Padding="17,0,0,0">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="NextStart" FontSize="11" Foreground="{StaticResource Muted}"/>
+                            <TextBlock x:Name="NextTitle" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,8"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="FavouriteButton" Style="{StaticResource ControlButton}" Click="ToggleFavourite"
+                                        MinHeight="29" Padding="9,3"/>
+                                <Button x:Name="WatchButton" Visibility="Collapsed" Style="{StaticResource ControlButton}"
+                                        Content="Watch live" Click="WatchLive" MinHeight="29" Padding="9,3"
+                                        Background="#203833" Foreground="{StaticResource Accent}" Margin="6,0,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="2" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*" MinWidth="163" MaxWidth="227"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AllButton" Content="All channels" Style="{StaticResource ControlButton}" Click="ShowAllChannels"
+                            Margin="0,0,6,0"/>
+                    <Button x:Name="FavouritesButton" Content="Favourites" Style="{StaticResource ControlButton}" Click="ShowFavourites"/>
+                </StackPanel>
+                <Grid Grid.Column="1" Margin="10,0,12,0" MaxWidth="205" HorizontalAlignment="Stretch">
+                    <Border Background="#151E2A" BorderBrush="#2B384A" BorderThickness="1" CornerRadius="7"/>
+                    <TextBlock x:Name="SearchHint" Text="Search channels" Foreground="{StaticResource Muted}" Margin="11,0"
+                               VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBox x:Name="ChannelSearch" Background="Transparent" Foreground="{StaticResource Ink}"
+                             CaretBrush="{StaticResource Accent}" BorderThickness="0" Padding="11,0"
+                             VerticalContentAlignment="Center" AutomationProperties.Name="Search channels" TextChanged="SearchChanged"/>
+                </Grid>
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <ComboBox x:Name="ArchiveFilter" Width="164" Margin="0,0,8,0" Style="{StaticResource ArchivePicker}"
+                              Visibility="Collapsed" SelectionChanged="ChangeArchiveFilter" SelectedIndex="0"
+                              AutomationProperties.Name="Filter channels by archive feed"
+                              ToolTip="Filter by the expected replay feed in the last seven days">
+                        <ComboBoxItem Content="No archive filter"/>
+                        <ComboBoxItem Content="With archive" Tag="Any"/>
+                        <ComboBoxItem Content="HD archives" Tag="HD"/>
+                        <ComboBoxItem Content="SD archives" Tag="SD"/>
+                        <ComboBoxItem Content="4K archives" Tag="4K"/>
+                    </ComboBox>
+                    <Button x:Name="ArchiveButton" Style="{StaticResource ControlButton}" Content="7-day archive"
+                            Click="OpenArchive" Margin="0,0,12,0" Foreground="{StaticResource Accent}"
+                            Visibility="Collapsed" ToolTip="Browse recordings by channel, date and programme"/>
+                    <Button Style="{StaticResource ControlButton}" Content="←" FontSize="15" Click="PreviousTime"
+                            AutomationProperties.Name="Earlier programmes"/>
+                    <Button Style="{StaticResource ControlButton}" Content="→" FontSize="15" Click="NextTime"
+                            Margin="6,0,0,0" AutomationProperties.Name="Later programmes"/>
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="3" BorderBrush="#2B384A" BorderThickness="1" Background="#111923" CornerRadius="9" ClipToBounds="True">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="35"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="GuideHeader" HorizontalAlignment="Left" Background="#1B2634"
+                          ClipToBounds="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="StationColumn"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Margin="13,0">
+                            <TextBlock Text="CHANNEL" Foreground="{StaticResource Muted}"
+                                       VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ArchiveHeading" Text="ARCHIVE" HorizontalAlignment="Right"
+                                       Foreground="{StaticResource Muted}" Visibility="Collapsed"
+                                       VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"
+                                       ToolTip="Replay feed for the past seven days. Click a ↺ programme to play it."/>
+                        </Grid>
+                        <Canvas x:Name="TimeHeader" Grid.Column="1" ClipToBounds="True"/>
+                    </Grid>
+                    <ScrollViewer x:Name="GuideScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto" ScrollChanged="GuideScrolled">
+                        <StackPanel x:Name="GuideRows"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <DockPanel Grid.Row="4" Margin="2,9,2,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Ellipse Width="6" Height="6" Fill="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Text="Current time" Foreground="{StaticResource Muted}" FontSize="12"/>
+                </StackPanel>
+                <TextBlock x:Name="ChannelCount" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Grid>
+        <DockPanel x:Name="PlayerView" Grid.RowSpan="2" Background="Black" Visibility="Collapsed">
+            <Border x:Name="PlayerBar" DockPanel.Dock="Top" Background="#111822" Padding="18,10">
+                <DockPanel>
+                    <Button x:Name="BackButton" Style="{StaticResource ControlButton}" Content="←  TV guide"
+                            Click="ReturnToGuide" ToolTip="Stop playback and return to the guide"/>
+                    <TextBlock DockPanel.Dock="Right" Text="Double-click for full screen  ·  Left edge for channels"
+                               Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                    <TextBlock x:Name="PlaybackMode" Text="●  LIVE" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="20,0,12,0"/>
+                    <local:ChannelLogo x:Name="PlayerLogo" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="NowPlaying" VerticalAlignment="Center" FontSize="18"
+                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
+            <Border x:Name="PlayerMount" Focusable="True"/>
+        </DockPanel>
+        <!-- WebView2 has its own HWND. A popup floats above it without resizing the video. -->
+        <Popup x:Name="LiveMessage" PlacementTarget="{Binding ElementName=PlayerMount}"
+               Placement="Center" StaysOpen="True" Focusable="False" IsHitTestVisible="False">
+            <Border Background="#111822" Padding="24,16" BorderBrush="#FF7947" BorderThickness="1">
+                <TextBlock x:Name="MessageText" Foreground="{StaticResource Ink}" FontSize="17" FontWeight="SemiBold"
+                           TextAlignment="Center" LineHeight="27" TextWrapping="Wrap" MaxWidth="470"/>
+            </Border>
+        </Popup>
+        <Popup x:Name="FullscreenBar" PlacementTarget="{Binding ElementName=PlayerMount}"
+               Placement="Relative" StaysOpen="True" Focusable="False">
+            <Border Background="#111822" Padding="18,10" Width="{Binding ActualWidth, ElementName=PlayerMount}"
+                    BorderBrush="#2B384A" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <Button Style="{StaticResource ControlButton}" Content="←  TV guide" Click="ReturnToGuide"
+                            IsEnabled="{Binding IsEnabled, ElementName=BackButton}"/>
+                    <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="Exit full screen"
+                            Click="ExitFullscreen" ToolTip="Return to windowed playback"/>
+                    <TextBlock Text="{Binding Text, ElementName=PlaybackMode}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="20,0,12,0"/>
+                    <local:ChannelLogo DataContext="{Binding DataContext, ElementName=PlayerLogo}" Margin="0,0,10,0"/>
+                    <TextBlock Text="{Binding Text, ElementName=NowPlaying}" VerticalAlignment="Center"
+                               FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
+        </Popup>
+        <Popup x:Name="ChannelPanel" PlacementTarget="{Binding ElementName=PlayerMount}"
+               Placement="Relative" StaysOpen="True" Focusable="False">
+            <Border Width="372" Height="{Binding ActualHeight, ElementName=PlayerMount}"
+                    Background="#101822" BorderBrush="#324251" BorderThickness="0,0,1,0" Padding="14,18,10,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="4,0,8,12">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="×" Style="{StaticResource ControlButton}"
+                                    FontSize="20" Padding="10,0" AutomationProperties.Name="Close channels"
+                                    ToolTip="Close channels" Click="CloseChannels"/>
+                            <TextBlock Text="Channels" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="DrawerCount" Foreground="{StaticResource Accent}" Margin="10,0"
+                                       FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,15,0,10" Height="38">
+                            <Border CornerRadius="7" Background="#192534" BorderBrush="#334255" BorderThickness="1"/>
+                            <TextBox x:Name="DrawerSearch" Background="Transparent" Foreground="{StaticResource Ink}"
+                                     CaretBrush="{StaticResource Accent}" BorderThickness="0" Padding="10,0"
+                                     VerticalContentAlignment="Center" TextChanged="FilterDrawer"
+                                     AutomationProperties.Name="Search by channel name or number"/>
+                            <TextBlock x:Name="DrawerHint" Text="Search by name or number" Foreground="{StaticResource Muted}"
+                                       Margin="11,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        <UniformGrid Columns="2">
+                            <Button x:Name="DrawerAll" Content="All channels" Style="{StaticResource ControlButton}"
+                                    Margin="0,0,4,0" Click="FilterDrawer"/>
+                            <Button x:Name="DrawerFavourites" Content="★  Favourites" Style="{StaticResource ControlButton}"
+                                    Margin="4,0,0,0" Click="FilterDrawer"/>
+                        </UniformGrid>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="4,10,8,0">
+                        <TextBlock x:Name="DrawerStatus" Foreground="#FFCF8B" TextWrapping="Wrap"
+                                   Visibility="Collapsed" Margin="0,0,0,8"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Retry" Style="{StaticResource ControlButton}"
+                                    ToolTip="Retry the current live channel" Click="RetryChannel"/>
+                            <TextBlock Text="{Binding Text, ElementName=PlaybackMode}" FontSize="12" Foreground="{StaticResource Accent}"
+                                       FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding Text, ElementName=NowPlaying}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <Grid>
+                        <ListBox x:Name="DrawerList" Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Live channels">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <ContentPresenter/>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Height="57" Margin="0,1,4,1" Click="PickChannel"
+                                            AutomationProperties.Name="{Binding Station.Name}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource GuideButton}">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Playing}" Value="True">
+                                                        <Setter Property="Background" Value="#20453F"/>
+                                                        <Setter Property="BorderBrush" Value="#4CA599"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <DockPanel>
+                                            <TextBlock Text="{Binding Station.Number}" Width="36" Foreground="{StaticResource Accent}"
+                                                       VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            <local:ChannelLogo DataContext="{Binding Station}" Margin="0,0,10,0"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="★" Foreground="#F1CB79"
+                                                       VerticalAlignment="Center" Margin="4,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Favourite}" Value="False">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Station.Name}" Foreground="{StaticResource Ink}"
+                                                           FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding OnNow}" Foreground="{StaticResource Muted}"
+                                                           FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="DrawerEmpty" Visibility="Collapsed" Foreground="{StaticResource Muted}"
+                                   Margin="8,18" TextWrapping="Wrap" VerticalAlignment="Top"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>

@@ -1,0 +1,7 @@
+VideoLAN.LibVLC.Windows 3.0.24 (x64) - VideoLAN and contributors
+Distributed unmodified as separate shared libraries and plugins in Player.
+LibVLC is licensed under LGPL-2.1-or-later. Some modules use the GPL.
+License texts: LibVLC-LGPL-2.1.txt and VLC-GPL-2.txt.
+Source: https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz
+Windows packaging: https://code.videolan.org/videolan/libvlc-nuget
+Binary package: https://www.nuget.org/packages/VideoLAN.LibVLC.Windows/3.0.24

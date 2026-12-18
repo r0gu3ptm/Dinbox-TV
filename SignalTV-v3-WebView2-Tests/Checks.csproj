@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../SignalTV-v3-WebView2/PortalGuide.cs" Link="PortalGuide.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/ChannelPicker.cs" Link="ChannelPicker.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/LiveRecovery.cs" Link="LiveRecovery.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/PlaybackLog.cs" Link="PlaybackLog.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/AdaptiveHls.cs" Link="AdaptiveHls.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/LivePlaylist.cs" Link="LivePlaylist.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/HttpChoices.cs" Link="HttpChoices.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/ViewingPreferences.cs" Link="ViewingPreferences.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/ArchiveEntry.cs" Link="ArchiveEntry.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/ReplayGuide.cs" Link="ReplayGuide.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/GuideModels.cs" Link="GuideModels.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/LogoIndex.cs" Link="LogoIndex.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/LoginRefresh.cs" Link="LoginRefresh.cs" />
+    <EmbeddedResource Include="../SignalTV-v3-WebView2/ChannelLogos.zip" LogicalName="TestLogos.zip" />
+    <Compile Include="../SignalTV-v3-WebView2/SignalIdentity.cs" Link="SignalIdentity.cs" />
+  </ItemGroup>
+</Project>
+

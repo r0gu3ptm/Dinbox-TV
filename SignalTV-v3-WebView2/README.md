@@ -1,0 +1,163 @@
+# Dinbox TV for Windows
+
+This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
+
+The supplied Dinbox wordmark appears on the welcome screen and in the guide. The Windows executable and windows use [Dinbox.ico](https://raw.githubusercontent.com/tassadaru/Dinbox-Windows/refs/heads/main/Dinbox.ico) from tassadaru/Dinbox-Windows. Both assets are embedded in the build.
+
+## Online installer for Windows x64
+
+Close other copies of Dinbox TV and open `DinboxTV-OnlineSetup.exe`. Setup installs for the current user under `%LOCALAPPDATA%\Programs\Dinbox TV`, adds a Start menu shortcut and offers a desktop shortcut. Use Windows Settings → Apps to uninstall. Your standalone EXE and the separate SignalTV profile stay in place.
+
+The installer includes the application and compact guide logos. It always downloads the VideoLAN 3.0.24 player package (145 MB) and installs its x64 libraries privately. If needed it also downloads .NET 10.0.16 (76 MB) and WebView2 159.0.4402.55 (437 MB). Each file must match the SHA-256 digest in the installer. Allow up to 4 GB of free space during setup. If a pinned file becomes unavailable, the standalone version still works without a setup download.
+
+For a rebuild use PowerShell 7, the .NET 10 SDK and Inno Setup 6 on Windows. Run `./Publish-Online.ps1` from the project directory. The build prepares a cache using the guide's 136-pixel decode width and leaves the full logo pack unchanged. The output is written to the parent directory. Keep the pinned URLs, hashes, runtime checks and browser version in sync for updates.
+
+For isolated release checks use `/PORTABLE=auto` with an empty `/DIR="..."` to skip registration and shortcuts, or `/PORTABLE=1` to also force both private Microsoft runtimes. Run the resulting app with `--check-bundle` to test logos, VLC and a local web page without signing in.
+
+## Single EXE for Windows x64
+
+Copy just the standalone `DinboxTV.exe` to your PC. It includes .NET 10 Desktop, LibVLC, the WebView2 runtime and the channel logos. The first launch expands about 1.24 GB into the per-user .NET bundle cache. Allow at least 2 GB free for the executable and cache, plus space for browser data. Later launches reuse the cache. The installed WebView2 runtime takes priority when it is at least as current as the bundled copy.
+
+This edition shares the same settings and browser profile as the online edition on the same Windows account. Close the previous build before starting the new one. The EXE contains no personal profile.
+
+To rebuild with the .NET 10.0.116 SDK on Windows x64, run `./Publish-Standalone.ps1` in PowerShell from the project folder. It fetches the fixed Microsoft browser package and VideoLAN licenses, verifies their hashes and publishes to `bin\Standalone`. Refresh the pinned versions and hashes when updating the bundled dependencies. Run the resulting executable with `--check-bundle` to check logos, VLC and the bundled browser without contacting the portal. Exit code 0 means success.
+
+## Getting started
+
+1. Open Dinbox TV from the Start menu or run the standalone EXE.
+2. Choose **Log in with Dinbox** on the welcome screen. Dinbox TV connects in the background. If Dinbox needs a browser check or credentials, complete the request in the same window. **Cancel** returns to the welcome screen.
+3. Once signed in, the TV guide opens automatically. Your subscribed channels and programme times fill in as Dinbox sends them. **Dinbox portal** opens the full service in this window. Select **← TV guide** to return without starting another session.
+4. Click a channel name on the left to watch it live. Click a past programme marked **↺** to start that recording. Current and future listings show details and offer **Watch live**.
+5. Double-click the video in Dinbox TV to enter full screen. Double-click again to restore the previous window size.
+6. Move the pointer to the left edge in full screen to open Channels. Scroll with the wheel, type a name or number, or select Favourites. Click a channel to switch without leaving full screen. The panel highlights the playing channel and shows current programmes when available.
+7. Use Retry to ask the player to tune the current channel again. Move away from the panel or click × to dismiss it. Reopening clears the search and scrolls to the current channel.
+8. At the top edge, choose Exit full screen to keep watching or ← TV guide to return to the selected station. If the previous guide filter hides that station, Dinbox TV clears the conflicting filter.
+9. If a connection fails, use **Reload** or the alternative portal button on the embedded sign-in screen.
+
+## After signing in
+
+After you sign in manually, Dinbox TV waits for confirmation from the Dinbox main menu or subscribed channel list. It then reloads the same portal once in the background. The guide opens when the refreshed channel list arrives. Leave the app on the refreshing screen until it finishes.
+
+Automatic sign-in skips this extra step. If the first three archive checks all fail after automatic sign-in, Dinbox TV can reload an idle portal once from the unfiltered guide. An empty archive is a valid result and does not trigger recovery.
+
+If playback and archives are still unavailable, open **Dinbox portal** and check for any pending message. If the main menu is clear, choose **Reload**. The guide will repopulate as the session reconnects.
+
+## Channel logos
+
+Dinbox TV includes 394 images (380 supplied and 14 added) inside DinboxTV.dll. No Desktop folder or internet connection is needed for logos. The guide, favourites, player controls, full-screen channel list and archive selector share the images. The Dinbox portal keeps its own appearance.
+
+The app matches station names regardless of case, spacing, punctuation and accents. It prefers the exact feed, then tries the same station's standard or HD logo. Stations without a reliable match keep their initials. All 354 channels in the tested lineup have logos. See **Logo-sources.md** for the sources of the 16 newly covered guide entries.
+
+The source includes **ChannelLogos.zip** with the original images. To add a logo, put a PNG named after the station in that ZIP and rebuild the Windows project. For example, a file named **TVR 3 HD.png** takes priority over the general TVR 3 logo.
+
+## Favourites and automatic playback
+
+Choose **Add favourite** for a subscribed channel in the guide. The saved list appears under **Favourites** in the guide and the full-screen channel panel.
+
+**Resume live TV** is enabled by default. After Dinbox TV confirms that video is playing, it remembers the station. On the next launch it connects to Dinbox, waits for the subscribed list and opens that station live. A recording also saves its channel and opens the live broadcast next time. Turn off **Resume live TV** in the guide to start without tuning. Complete any required login or verification in the portal. Missing and PIN-protected stations are excluded from automatic playback.
+
+The app stores subscribed station IDs, the last channel ID and the resume option in `%LOCALAPPDATA%\SignalTV\viewing.json`. These settings are shared by sessions under the same Windows user. The file contains no credentials, video links or programme history. Choices made in previous builds were kept only in memory, so add those favourites once in this version.
+
+## 7-day archive
+
+Use the menu beside **7-day archive** to narrow the guide to **With archive**, **HD archives**, **SD archives** or **4K archives**. Choose **No archive filter** to see all channels in your current search or favourites. The filter starts off each time you open Dinbox TV.
+
+Results use the expected replay feed over the last seven days. For example, TVR 2 HD appears in **SD archives** when it has a matching SD recording. Protected channels, unconfirmed feeds and channels with no completed recording are excluded. A channel can still be listed when no recording falls in the three hours currently shown.
+
+Filtered results appear as Dinbox responds. The guide checks matching stations beyond the visible rows and shows progress at the bottom. Searching by name or number and choosing **Favourites** narrows the checks. Clearing the archive filter stops the background search. Playback pauses it until you return to the guide.
+
+**Now** shows about an hour of recent history alongside live and upcoming programmes. Click an archive badge beside a channel to jump to its latest recording. Use the arrows next to the date to change days, or the arrows beside **7-day archive** to move by 90 minutes. Select a turquoise **↺** listing to replay it. Choose **← TV guide** to return to the same time and station.
+
+With the filter off, the archive column loads for the channels on screen. **HD**, **SD** and **4K** describe the expected feed. Actual resolution can vary. **—** means there are no eligible recordings. **…** means checking, **PIN** marks a protected channel, and **?** means the archive could not be confirmed. Hover for details. A listed replay can still be tried after an earlier playback check failed.
+
+Dinbox TV checks the current seven-day programme list, with an in-memory cache refreshed every five minutes while browsing. It uses the station label and the playback exceptions found on 16 December 2026 to estimate the feed. For known HD failures, the SD label requires a matching subscribed recording. Some programmes may lack an SD match. A successful replay updates the feed for this session. Dinbox TV rechecks the exact channel, programme ID, title and times on each guide click.
+
+Open **7-day archive** from the connected guide. Select a channel, choose a date or search for a programme title, then select a recording and press **Watch replay**. The list uses local times. A rolling 168-hour window can include parts of eight calendar dates. **TV guide** stops playback. Choosing a station from the full-screen channel panel returns to live TV.
+
+The archive uses Dinbox’s programme guide and player. Only completed programmes flagged as recorded, subscribed and unblocked are offered. PIN-protected channels are excluded from this browser. Some recordings may be listed but unavailable on the streaming server.
+
+### HD recordings with an SD alternative
+
+Choose any HD channel and a recording as usual. Dinbox TV tries HD first. When an archive playlist returns HTTP 400 with “No DVR configured” or “No DVR segments found”, the player checks for one matching subscribed SD feed. It keeps language and channel numbers distinct. It switches only if exactly one eligible recording has the same title, start and end times. The header shows **REPLAY · SD** and the actual source channel. Live resume and favourites keep the original HD channel.
+
+The player tries the alternative once. It stops if both feeds have no archive, a PIN or subscription check intervenes, or a match is missing or ambiguous. A different HTTP error does not trigger a switch. The app makes these decisions at playback time, so new recordings and future changes to the provider’s HD service work without updating a channel list.
+
+## Live playback and recovery
+
+Dinbox TV monitors the live channel selected in the guide or full-screen list. After two seconds without progress, it displays a buffering message. After six seconds, it asks Dinbox to tune the same channel again. Initial playback has a 15-second startup allowance. A confirmed decoder failure can trigger an immediate retry.
+
+The player keeps one recent picture in memory for the current channel. WebView2 draws from the video element and VLC supplies its own video surface. No picture files are written. A player without a decoded frame or a surface that blocks capture may show just the message. The picture returns to live video on progress. Two moving samples confirm recovery and show “Live TV is back”.
+
+The countdown shows the current attempt and time until the next tune. A new stream has up to eight seconds to start. Repeated explicit failures can shorten the wait to about three seconds. Automatic attempts stop after one minute. Changing channels, returning to the guide or closing the app cancels recovery and clears the held image. The app leaves deliberate pauses alone. This monitor applies to live TV. Archive and on-demand controls are unchanged.
+
+### Adaptive downloading
+
+Open **TV guide → Playback → Adaptive downloading** to turn this feature on or off. It is on by default. Changes apply the next time you select a live channel. The existing HTTPS preference and optional HTTP fallback still apply.
+
+For supported single-quality HLS streams, Dinbox TV splits each MPEG-TS segment into 128 KiB parts and downloads them in parallel. It starts with six workers. If downloading a segment takes more than half its playback duration, it adds two workers, up to 32. If it takes less than a sixth, it removes one, down to two. The player can prefetch up to two more published segments in memory. This changes how quickly the player fills its buffer. The channel keeps its original picture quality.
+
+VLC uses a temporary local relay bound to loopback. WebView2 can use the same downloader for eligible browser streams. Unsupported playlists continue through the normal player. If the server ignores byte ranges, the downloader can use whole segments.
+
+The playback log includes `adaptive-stats` during playback and `adaptive-stop` when leaving a channel. `workers` is the current target, `parallel` counts segments downloaded in parts and `hits` counts requests that reused a completed or in-progress prefetch. `Mbps` measures download throughput during transfers. It does not measure the video bitrate.
+
+### Intermittent playback from the TV guide
+
+Dinbox TV checks the media clock as well as the decoded frame count. A counter reset alone no longer causes a channel restart. If the browser stalls beside a gap of at most half a second between downloaded segments, it first tries to continue from the next buffered segment. This may skip a fraction of a second.
+
+The guide player recognises the portal's specific network-loss notice, including a delayed notice on the main menu. It lets a healthy stream continue. If the portal has dropped back to the menu with that notice, it tries to restore the selected channel. Going back to the guide cancels the tune. A late warning from a stopped stream cannot restart it.
+
+After a successful retry, playback must remain steady for 12 seconds to reset the one-minute retry limit. If repeated short interruptions exhaust the limit, use Retry or choose another channel.
+
+### Reading the playback log
+
+Open `%LOCALAPPDATA%\SignalTV\playback-health.log` to check a restart. The app keeps the previous 512 KiB in `playback-health.log.1`. Existing entries beginning with a plus sign are from the older format.
+
+Each new line has local date and time with UTC offset, a random run label for this instance of the portal, the most recent live tune number, its channel number and elapsed milliseconds since that tune. A new tune starts at 1 in each run. The file stays on this PC and reveals viewing times and channel numbers. Protected channel numbers, channel names, signed links, account details and images are omitted.
+
+* Follow `auth-expired`, `auth-refresh-start`, `portal-refresh reason=AuthorizationExpired` and `auth-refresh-complete` to see an expiry and a reloaded channel list. During a background refresh look for `background-refresh-complete decoder=kept` on the same tune. Compare the VLC clock change (`advancedMs`) with elapsed wall time (`elapsedMs`) and check for buffering and retry entries. A new `tune-start reason=AuthorizationResume` indicates a full restart instead.
+* `tune-start` also distinguishes opening a channel in the guide, switching channels, manual retries and startup resume. Manual reloads, post-login and archive refreshes have their own portal refresh reasons.
+* Within a tune, look for `decoder-retry`, `stalled-retry` or `startup-timeout` before a retune. An HTTPS decoder attempt followed by HTTP before the first picture is a startup fallback. A portal source marked `duplicate-source-skipped` kept the existing decoder.
+* `progress` samples the moving picture about once per minute. VLC reports the video size, clock in milliseconds and state (3 playing, 4 paused, 5 stopped, 6 ended, 7 error). WebView reports frames, buffered seconds, error counts and last observed HTTP error (0 means unknown). These observations can identify what triggered the app's response. They cannot establish the underlying network fault or rule out short glitches between samples.
+
+### Expired portal session
+
+Dinbox TV recognises the visible English authorization-expired dialog with a Refresh action on the portal menu or player. It reloads the same portal once. For an unrestricted live channel already playing in VLC, the video stays in place while the portal refreshes in the background. Channel switching waits for the new channel list and main menu. You can still return to the guide. After renewal, the app leaves VLC on its current stream until you change channels or playback needs recovery.
+
+If the provider stops the stream during renewal, the app can hold the last picture and request a fresh stream once the portal is ready. If the channel is no longer eligible, playback stops. A required sign-in, verification or renewal timeout brings the portal forward. Browser playback still uses the connection screen and tries to resume an eligible live station after refresh, independently of the startup resume preference.
+
+If another prompt appears, complete it in the portal. A repeated expiry within two minutes or without an intervening clean session stays open for manual action. Login, PIN and subscription requests require your input. The app does not store credentials or extend the provider's authorization lifetime.
+
+The browser player targets five live segments behind the broadcast and up to 60 seconds of forward buffer. The available reserve varies with the provider's live playlist and connection. This can add a little delay to live TV. The automatic retry uses the normal player and does not change network or proxy settings.
+
+Both release editions include a private 64-bit LibVLC 3.x player with six seconds of network caching for compatible 4K and UHD streams. The browser handles sign-in and channel permission checks. When running a development build without either packaging option, install VLC 3.x under Program Files for native playback.
+
+### Allow HTTP fallback
+
+Open **Playback** in the TV guide, check **Allow HTTP fallback** and choose **Save**. Clear the checkbox and save to turn it off. **Cancel** leaves your setting unchanged. The choice applies to all live channels opened from the guide or full-screen list, including automatic resume. There are no per-channel prompts.
+
+The setting defaults to off and is stored per Windows user in `%LOCALAPPDATA%\SignalTV\http-fallback.setting`. Older per-channel files are left untouched and ignored. A missing or unreadable setting keeps fallback off.
+
+Every channel selection starts on HTTPS. If playback cannot start in the browser, an eligible live stream can retry through the included 64-bit VLC 3.x player. VLC also tries HTTPS first. Only after a secure startup fails or times out may VLC use a fresh, original HTTP playlist from the same server. This requires an HTTP HLS playlist supplied by Dinbox on a standard port and a DNS hostname. A new host or channel selection starts on HTTPS again. HTTPS-only links are never rewritten to HTTP.
+
+HTTP exposes the temporary link and video to anyone monitoring the network and allows tampering with the video. Sign-in, account data and the TV guide stay on HTTPS. Certificate validation remains enabled. The setting leaves recordings, video on demand and the portal's own controls unchanged.
+
+### Player behaviour
+
+Live E! HD uses the same 64-bit VLC 3.x library even when the browser can decode HD video. In testing the browser failed to retrieve the E! HD playlist. If VLC is unavailable, Dinbox TV tries the browser and reports a failed startup instead of repeatedly reloading it. Other HD stations and the archive keep their usual players.
+
+When VLC reports a video surface and an advancing clock, Dinbox TV sends the same stream-ready notification that the portal receives from its browser player. It ignores redundant replacement links while the decoder is playing normally. The app still accepts new links on a genuine stall or decoder failure.
+
+## Guide and controls
+
+- The guide uses the channel's service ID with the signed-in Dinbox player. The same private WebView moves into Dinbox TV during playback. Dinbox handles subscriptions, PINs and stream delivery. Dinbox TV does not save stream links.
+- The portal and the player fit the available window area as you resize, maximize or restore. The 16:9 picture stays centered. Black margins appear when the window has a different shape.
+
+- VOD uses the portal's structured XML parser when its Windows device classification is empty. This avoids the home-screen freeze and retains the real VOD lists.
+- The native guide reads XML and JSON. It displays visible channels explicitly marked as subscribed and requests missing current listings for unprotected channels as they come into view. Some channels have no programme data from Dinbox.
+- The portal template requests HTTPS upgrades for insecure resources, including playlists and their media segments. Streams without a working HTTPS endpoint may fail. Certificate checks stay enabled.
+
+The welcome screen, TV guide, portal and player share one Windows window.
+Dinbox handles sign-in in an embedded InPrivate WebView2 session. Dinbox TV
+does not export cookies, read the login response or save your Dinbox password.
+It does not share a device ID with other applications. Closing the app ends
+the browser session.

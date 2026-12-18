@@ -1,0 +1,34 @@
+<Project>
+  <!-- Only the one-file publish uses these assets. Keep the regular desktop build unchanged. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <DefineConstants>$(DefineConstants);DINBOX_STANDALONE</DefineConstants>
+    <StageDir>$(MSBuildProjectDirectory)\obj\Standalone</StageDir>
+    <FixedDir>$(StageDir)\browser\Microsoft.WebView2.FixedVersionRuntime.159.0.4402.55.x64</FixedDir>
+    <VlcDir>$(NuGetPackageRoot)\videolan.libvlc.windows\3.0.24\build\x64</VlcDir>
+    <SdkDir>$(NuGetPackageRoot)\microsoft.web.webview2\1.0.4402.50</SdkDir>
+    <CoreDir>$(NuGetPackageRoot)\microsoft.netcore.app.runtime.win-x64\10.0.16</CoreDir>
+    <DesktopDir>$(NuGetPackageRoot)\microsoft.windowsdesktop.app.runtime.win-x64\10.0.16</DesktopDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" ExcludeAssets="all" PrivateAssets="all" />
+    <Content Include="$(FixedDir)\**\*" Link="Browser\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(VlcDir)\**\*" Exclude="$(VlcDir)\include\**\*;$(VlcDir)\*.lib"
+             Link="Player\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(StageDir)\LibVLC-LGPL-2.1.txt;$(StageDir)\VideoLAN.txt;$(StageDir)\VLC-GPL-2.txt;$(SdkDir)\LICENSE.txt;$(SdkDir)\NOTICE.txt"
+             Link="Licenses\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(CoreDir)\LICENSE.TXT;$(CoreDir)\THIRD-PARTY-NOTICES.TXT" Link="Licenses\NetCore\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(DesktopDir)\LICENSE" Link="Licenses\WindowsDesktop\LICENSE" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckBundledAssets" BeforeTargets="ComputeFilesToPublish">
+    <Error Condition="!Exists('$(FixedDir)\msedgewebview2.exe') Or !Exists('$(VlcDir)\libvlc.dll')" Text="Run Publish-Standalone.ps1 to prepare the runtime files." />
+  </Target>
+</Project>
