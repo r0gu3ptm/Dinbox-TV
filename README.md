@@ -2,9 +2,9 @@
 
 An independent Windows x64 client for Dinbox subscribers. Sign in through the Dinbox portal to browse your channel guide, watch live TV and replay available programmes. Channel access, picture quality and archive availability depend on your subscription and the provider.
 
-## Preview for Windows x64
+## Dinbox TV 1.1.3 for Windows x64
 
-[Dinbox TV 1.1.3 Preview](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.3-preview) adds a draggable timeline, live pause and resume, audio track selection and playback statistics. Choose the [online installer](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.3-preview/DinboxTV-OnlineSetup.exe) or the [standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.3-preview/DinboxTV.exe).
+[Version 1.1.3](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.3) adds a draggable timeline, live pause and resume, audio track selection and playback statistics.
 
 On a channel with a current recording, choose **Rewind**, drag the slider and select **Play from here**. **Pause** saves your viewing position so **Resume** can continue from the Dinbox archive. Recording availability varies by programme. Playback may pause briefly when Dinbox extends a recording.
 
@@ -14,8 +14,8 @@ Choose one edition. Both use the same app, channel artwork and local profile.
 
 | Edition | Size | How to use it |
 | --- | ---: | --- |
-| [Online installer](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV-OnlineSetup.exe) | 4.77 MB | Installs for your Windows account. Downloads the player and any missing Microsoft runtimes, about 145–659 MB. |
-| [Standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV.exe) | 570.63 MB | Includes the runtimes. The first launch unpacks about 1.24 GB into your local cache. |
+| [Online installer](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV-OnlineSetup.exe) | 4.96 MB | Installs for your Windows account. Downloads the player and any missing Microsoft runtimes, about 145–659 MB. |
+| [Standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest/download/DinboxTV.exe) | 571.39 MB | Includes the runtimes. The first launch unpacks about 1.24 GB into your local cache. |
 
 The Windows binaries are unsigned. [Release notes and SHA-256 checksums](https://github.com/r0gu3ptm/Dinbox-TV/releases/latest) are available with each download. Both editions need internet access to use Dinbox.
 
@@ -55,4 +55,4 @@ node .\SignalTV-v3-WebView2-Tests\archive.cjs
 
 ## Credits
 
-This is an independent project. Dinbox and the channel brands belong to their respective owners. See [channel artwork sources](SignalTV-v3-WebView2/Logo-sources.md) and [Dinbox for Windows](https://github.com/tassadaru/Dinbox-Windows) for the app icon and streaming reference. Playback uses VideoLAN LibVLC and Microsoft Edge WebView2. The preview also includes [hls.js](https://github.com/video-dev/hls.js). Both distributions include third-party notices.
+This is an independent project. Dinbox and the channel brands belong to their respective owners. See [channel artwork sources](SignalTV-v3-WebView2/Logo-sources.md) and [Dinbox for Windows](https://github.com/tassadaru/Dinbox-Windows) for the app icon and streaming reference. Playback uses VideoLAN LibVLC, Microsoft Edge WebView2 and [hls.js](https://github.com/video-dev/hls.js). Both distributions include third-party notices.

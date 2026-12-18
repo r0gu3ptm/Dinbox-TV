@@ -2,7 +2,7 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
-## Live timeline and pause in 1.1.3 preview
+## Live timeline and pause in 1.1.3
 
 Select **Rewind** from the player header or at the top of full screen. Click the timeline or drag its handle. The labels show the broadcast time and distance behind live. Select **Play from here** or press Enter with the slider focused. Arrow keys adjust by a second and Page Up or Page Down by 30 seconds. The **Start** and quick jump buttons play immediately. The right edge stops at the aired portion of the programme.
 

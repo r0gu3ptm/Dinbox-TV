@@ -6,7 +6,7 @@
 [Setup]
 AppId=DinboxTV.Online.x64
 AppName=Dinbox TV
-AppVersion=1.1.3-preview
+AppVersion=1.1.3
 AppVerName=Dinbox TV
 AppPublisher=Dinbox TV
 DefaultDirName={localappdata}\Programs\Dinbox TV
