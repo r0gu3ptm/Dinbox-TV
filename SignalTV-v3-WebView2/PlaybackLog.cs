@@ -3,7 +3,7 @@ using System.IO;
 
 namespace SignalTV;
 
-internal enum TuneReason { Guide, ChannelSwitch, ManualRetry, StartupResume, AuthorizationResume }
+internal enum TuneReason { Guide, ChannelSwitch, ManualRetry, QualitySelection, AutomaticQuality, QualityRollback, StartOver, StartupResume, AuthorizationResume }
 
 // Owned by the portal on the UI thread. The random run label is local to one
 // instance, unrelated to the account, device or portal session.

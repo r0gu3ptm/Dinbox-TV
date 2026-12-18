@@ -14,29 +14,32 @@ internal sealed partial class DinboxPortal
     // Keep the portal objects in the WebView and return only the guide fields we display.
     internal Task<ArchiveEntry[]?> ArchiveAsync(Channel channel) => ReadArchiveAsync(channel, null);
 
-    private async Task<ArchiveEntry[]?> ReadArchiveAsync(Channel channel, ArchiveEntry? fallbackFor)
+    private async Task<ArchiveEntry[]?> ReadArchiveAsync(Channel channel, ArchiveEntry? fallbackFor, LiveRecovery? fromLive = null)
     {
         // Dinbox maintains a single programme list. Serialize guide, archive and SD reads.
         int page = generation;
         await archiveReader.WaitAsync();
-        try { return page == generation ? await ReadProgrammeListAsync(channel, fallbackFor) : null; }
+        try { return page == generation ? await ReadProgrammeListAsync(channel, fallbackFor, fromLive) : null; }
         finally { archiveReader.Release(); }
     }
 
-    private async Task<ArchiveEntry[]?> ReadProgrammeListAsync(Channel channel, ArchiveEntry? fallbackFor)
+    private async Task<ArchiveEntry[]?> ReadProgrammeListAsync(Channel channel, ArchiveEntry? fallbackFor, LiveRecovery? fromLive)
     {
-        bool ValidContext() => !closed && (fallbackFor == null ? !inPlayer :
+        bool ValidContext() => !closed && (fromLive != null ? inPlayer && recovery == fromLive && !RefreshingWithVideo :
+            fallbackFor == null ? !inPlayer :
             inPlayer && recovery == null && ReferenceEquals(currentReplay, fallbackFor));
         if (!ValidContext() || channel.ParentalControl || !channels.Contains(channel) ||
             !int.TryParse(channel.ServiceId, out int id) || id <= 0) return null;
         int page = generation, request = ++archiveRequest;
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long start = fromLive == null ? now - 7 * 86400 :
+            Math.Max(now - 7 * 86400, Math.Min(now - 86400, fallbackFor?.Start ?? now));
         bool started = await RunPlayerAsync($$"""
             const data = app.data;
             if (activePopup() || !data?.requestProgramList) return false;
             const key = Symbol.for('SignalTV.archive');
             const batch = window[key] = {id:{{id}}, request:{{request}}, result:null};
-            data.requestProgramList({cid:batch.id, time_from:{{now - 7 * 86400}}, time_to:{{now}}}, error => {
+            data.requestProgramList({cid:batch.id, time_from:{{start}}, time_to:{{now}}}, error => {
                 if (window[key] !== batch) return;
                 batch.result = false;
                 if (String(error) !== '0') return;
@@ -63,7 +66,9 @@ internal sealed partial class DinboxPortal
                 request != archiveRequest || !ValidContext()) return null;
             try
             {
-                return JsonSerializer.Deserialize<ArchiveEntry[]>(json)?.Where(p => p.Available(now))
+                return JsonSerializer.Deserialize<ArchiveEntry[]>(json)?.Where(p => fromLive != null
+                    ? p.InProgress(now) || (fallbackFor?.Id == p.Id && p.Available(now))
+                    : p.Available(now) || (fallbackFor?.InProgress(now) == true && p.InProgress(now)))
                     .DistinctBy(p => p.Id).OrderByDescending(p => p.Start).ToArray();
             }
             catch (JsonException) { return null; }
@@ -124,7 +129,7 @@ internal sealed partial class DinboxPortal
         screen.playProgram(false);
         """;
 
-    private async Task CheckReplayAsync(Channel selected, ArchiveEntry requested, int page)
+    private async Task CheckReplayAsync(Channel selected, ArchiveEntry requested, int page, double position = 0)
     {
         bool Active() => !closed && inPlayer && page == generation && recovery == null &&
             ReferenceEquals(currentReplay, requested);
@@ -152,6 +157,20 @@ internal sealed partial class DinboxPortal
             if (!Active()) return;
             if (state == "\"playing\"")
             {
+                if (position > 0)
+                {
+                    bool sought = await RunPlayerAsync($$"""
+                        if (activePopup() || app.player.getMode() !== app.player.MODE_TVARCHIVE ||
+                            Number(screen.getChannel()?.id) !== {{id}} || Number(screen.getProgram()?.id) !== {{programId}})
+                            return false;
+                        const media = app.device.hls?.media || document.querySelector('video');
+                        if (!media || !Number.isFinite(media.duration) || media.duration <= 0) return false;
+                        media.currentTime = Math.min({{JsonSerializer.Serialize(position)}}, Math.max(0, media.duration-.5));
+                        return true;
+                        """);
+                    if (!Active()) return;
+                    if (!sought) LiveNotice?.Invoke("This recording opened without a seekable timeline.");
+                }
                 // Live resume should use the HD channel the viewer originally chose.
                 ReplayConfirmed?.Invoke(selected, switched);
                 VideoStarted?.Invoke(selected.Key);

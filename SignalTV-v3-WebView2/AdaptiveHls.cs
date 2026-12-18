@@ -14,9 +14,60 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
 {
     internal sealed record Piece(Uri Url, double Duration, int Line);
 
+    // Map VLC's time within the first playlist to the archive's UTC clock.
+    // A programme date on a later segment anchors the earlier ones too.
+    internal double? FirstUtc()
+    {
+        const string tag = "#EXT-X-PROGRAM-DATE-TIME:";
+        int index = 0;
+        double elapsed = 0;
+        for (int i = 0; i < Lines.Length && index < Pieces.Length; i++)
+        {
+            string line = Lines[i];
+            if (line.StartsWith(tag, StringComparison.Ordinal) &&
+                DateTimeOffset.TryParse(line[tag.Length..], CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal, out var stamp))
+                return stamp.ToUnixTimeMilliseconds() / 1000d - elapsed;
+            if (line.StartsWith("#EXT-X-DISCONTINUITY", StringComparison.Ordinal)) return null;
+            if (Pieces[index].Line == i) elapsed += Pieces[index++].Duration;
+        }
+        return null;
+    }
+
     internal static bool Eligible(Uri url) => url.Scheme is "https" or "http" &&
         url.HostNameType == UriHostNameType.Dns && url.Host.Contains('.') && !url.IsLoopback &&
         url.UserInfo.Length == 0 && url.IsDefaultPort && url.Fragment.Length == 0;
+
+    // A single video rendition with no extra tracks can be handled just like
+    // a direct media playlist. Leave all selection and encryption to the player.
+    internal static Uri? SingleVariant(Uri origin, string text)
+    {
+        if (!Eligible(origin) || text.Length > 256 * 1024) return null;
+        var lines = text.TrimStart('\uFEFF').Split('\n', StringSplitOptions.TrimEntries);
+        if (lines[0] != "#EXTM3U") return null;
+        bool pending = false;
+        Uri? child = null;
+        foreach (var line in lines.Skip(1))
+        {
+            if (line.Length == 0 || (line.StartsWith('#') && !line.StartsWith("#EXT", StringComparison.Ordinal))) continue;
+            if (!pending && (line.StartsWith("#EXT-X-VERSION:", StringComparison.Ordinal) ||
+                line == "#EXT-X-INDEPENDENT-SEGMENTS")) continue;
+            if (child != null) return null;
+            if (!pending)
+            {
+                if (!line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.Ordinal) ||
+                    !line.Contains("BANDWIDTH=", StringComparison.Ordinal) ||
+                    new[] { "AUDIO=", "VIDEO=", "SUBTITLES=", "URI=" }.Any(line.Contains)) return null;
+                pending = true;
+                continue;
+            }
+            if (line.StartsWith('#') || !Uri.TryCreate(origin, line, out child) || !Eligible(child) ||
+                child.Scheme != origin.Scheme || child.IdnHost != origin.IdnHost || child == origin ||
+                !child.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)) return null;
+            pending = false;
+        }
+        return child;
+    }
 
     internal static LiveManifest? Parse(Uri origin, string text)
     {
@@ -75,6 +126,11 @@ internal sealed class AdaptiveHls : IDisposable
     private string? lastRequest;
     private int workers = 6, peak, parallel, whole, hits, retries, failures, requested, prefetched;
     private long bytes, milliseconds;
+    private double lastRate, lastSpeed;
+    internal TransferSample Sample
+    {
+        get { lock (sync) return new(parallel + whole, lastRate, lastSpeed, failures); }
+    }
     private bool noRanges, disposed;
 
     internal AdaptiveHls(bool browser, HttpClient? client = null)
@@ -182,6 +238,8 @@ internal sealed class AdaptiveHls : IDisposable
                 if (used > 1) parallel++; else whole++;
                 peak = Math.Max(peak, used);
                 workers = noRanges ? 1 : Adjust(workers, piece.Duration, clock.Elapsed.TotalSeconds);
+                lastRate = data.Length * 8e-6 / piece.Duration;
+                lastSpeed = data.Length * 8e-6 / Math.Max(0.001, clock.Elapsed.TotalSeconds);
                 bytes += data.Length;
                 milliseconds += clock.ElapsedMilliseconds;
             }

@@ -7,10 +7,26 @@ static void Check(bool ok, string test) {
 const string route = "/api/tvmiddleware/api/v2/channel/list/";
 {
     var origin = new Uri("https://media.example.test/guide/live.m3u8");
+    const string singleMaster = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080\n";
+    const string child = "video/index.m3u8?ticket=a%2Fb";
+    Check(LiveManifest.SingleVariant(origin, singleMaster + child)?.AbsoluteUri ==
+        "https://media.example.test/guide/" + child, "Digi 24 HD master preserves the signed child URL");
+    foreach (var invalid in new[] { singleMaster, singleMaster + child + "\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8",
+        singleMaster + "http://media.example.test/video.m3u8", singleMaster + "//other.example.test/video.m3u8",
+        singleMaster + "live.m3u8", singleMaster + "clip.ts", singleMaster + child + "\n#EXT-X-SESSION-KEY:METHOD=AES-128",
+        singleMaster.Replace("#EXT-X-VERSION:3","#EXT-X-MEDIA:TYPE=AUDIO") + child,
+        singleMaster.Replace("RESOLUTION=", "AUDIO=") + child })
+        Check(LiveManifest.SingleVariant(origin, invalid) == null, "leave unsupported or unsafe master to the player");
     const string head = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n";
     const string entry = "#EXTINF:6.0,\n1.ts?ticket=example\n";
     var manifest = LiveManifest.Parse(origin, head + entry + entry.Replace("1.ts","2.ts") +
         entry.Replace("1.ts","3.ts") + entry.Replace("1.ts","4.ts"))!;
+    const string stamp = "#EXT-X-PROGRAM-DATE-TIME:2026-12-18T22:13:06.250+02:00\n";
+    var withDate = LiveManifest.Parse(origin,head + entry + stamp + entry.Replace("1.ts","2.ts"))!;
+    Check(withDate.FirstUtc()==DateTimeOffset.Parse("2026-12-18T20:13:00.250Z").ToUnixTimeMilliseconds()/1000d,
+        "Pause maps programme time from a later timestamp with the correct timezone");
+    Check(manifest.FirstUtc()==null && LiveManifest.Parse(origin,head+entry+"#EXT-X-DISCONTINUITY\n"+stamp+entry)!.FirstUtc()==null,
+        "No guessed timestamp across missing or discontinuous segments");
     Check(manifest.Pieces.Length == 4 && manifest.Pieces[0].Duration == 6 &&
         manifest.Pieces[0].Url.Query == "?ticket=example","keep signed HLS requests in memory");
     foreach(var tag in new[]{"#EXT-X-BYTERANGE:1024", "#EXT-X-MAP:URI=\"init.mp4\"", "#EXT-X-KEY:METHOD=AES-128",
@@ -45,6 +61,9 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
         }
         Check((await first).SequenceEqual(fake.Payload),"exact segment contents "+mode);
         if(mode=="normal"){
+            Check(download.Sample is {Serial: >0, DownloadMbps: >0} &&
+                Math.Abs(download.Sample.MediaMbps - fake.Payload.Length * 8e-6/6) < 0.00001,
+                "media bitrate uses segment duration, speed uses transfer time");
             Check(fake.Peak>1 && fake.Peak<=6,"workers actually overlap");
             Check(download.Summary().Contains("prefetched=2"),"prefetch at most two segments ahead");
             Check((await download.Request(manifest.Pieces[1].Url)!).SequenceEqual(fake.Payload)
@@ -137,6 +156,23 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
 }
 {
     const long now = 1800000000;
+    var airing = new ArchiveEntry(3, now - 3700, now + 20, "On air", "");
+    var future = airing with { Id = 4, Start = airing.End, End = airing.End + 3600 };
+    Check(airing.Aired(now)==3700 && airing.Aired(now-4000)==0 && airing.Aired(now+80)==3720,
+        "Live slider spans only the aired portion of this programme");
+    Check(airing.PositionAt(now-180.5,now+60)==3519.5 && airing.PositionAt(now-180.5,now+240)==3519.5,
+        "Fixed archive offset survives a pause past the EPG end");
+    Check(airing.PositionAt(now+1,now)==null && airing.PositionAt(airing.Start-1,now)==null &&
+        airing.PositionAt(airing.End,now+40)==null && airing.PositionAt(double.NaN,now)==null,
+        "Reject unrecorded positions and jumps across programme boundaries");
+    Check(airing.Matches(airing) && !airing.Matches(airing with { Start=now-800 }) &&
+        !airing.Matches(airing with { Title="Changed" }), "Validate paused programme on resume");
+    Check(airing.InProgress(airing.Start) && !airing.Available(now) && !airing.InProgress(airing.End)
+        && airing.Available(airing.End), "Start-over and completed programmes have separate boundaries");
+    Check(ArchiveEntry.Current([airing,future],now)==airing && ArchiveEntry.Current([airing,future],airing.End)==future
+        && ArchiveEntry.Current([future],now)==null, "Start-over selects only the current EPG programme");
+    Check(ArchiveEntry.Current([airing,airing with { Id=5 }],now)==null
+        && ArchiveEntry.Current([airing with { Id=0 }],now)==null, "Reject ambiguous and invalid start-over listings");
     var item = new ArchiveEntry(1, now - 7 * 86400, now - 7 * 86400 + 3600, "Show", "");
     Check(item.Available(now) && !item.Available(now + 1), "rolling seven-day replay boundary");
     Check(!(item with { End = now + 1 }).Available(now) && !(item with { Id = 0 }).Available(now)
@@ -205,8 +241,15 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
         Channel station = new("7", "Station", "TV", "S", "#fff", [], "45");
         prefs.Favourites.UnionWith(["45", "mock:01", "48"]);
         prefs.LastChannel = "45";
+        prefs.WebRewind = true;
+        prefs.Audio["45"] = "eng:1";
+        prefs.Audio["999"] = "untrusted string";
+        prefs.Audio["mock:01"] = "ron:0";
         Check(prefs.Save(file), "save viewing preferences");
+        Check(ViewingPreferences.Load(file).Audio is {Count:1} entries && entries["45"] == "eng:1",
+            "only valid per-station language and ordinal preferences survive restart");
         prefs = ViewingPreferences.Load(file);
+        Check(prefs.WebRewind,"WebView2 rewind choice survives restart");
         Check(prefs.Favourites.SetEquals(["45","48"]) && prefs.ResumeTarget([station]) == station,
             "restore real favourites and last channel by service ID");
         Check(prefs.ResumeTarget([]) == null && prefs.ResumeTarget([station with { ParentalControl = true }]) == null,
@@ -242,8 +285,13 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
 {
     const string source = "http://video.example.test/live/index.m3u8?sig=a%2Fb%2Bz&n=1";
     var secure = source.Replace("http:", "https:");
-    Check(LivePlaylist.NeedsNativePlayer("E! HD") && !LivePlaylist.NeedsNativePlayer("E! HD 2") &&
-        !LivePlaylist.NeedsNativePlayer("Digi 24 HD"), "ordinary HD channels start in the browser");
+    Check(LivePlaylist.CanUseNative(false, false) && !LivePlaylist.CanUseNative(false, true) &&
+        !LivePlaylist.CanUseNative(true, false) && !LivePlaylist.CanUseNative(true, true),
+        "ordinary live channels can keep the decoder across refresh, excluding replays and protected channels");
+    var httpsOnly = new LivePlaylist(true);
+    Check(httpsOnly.Resolve(secure)?.Scheme == "https" && httpsOnly.SecureOnly &&
+        httpsOnly.Resolve(source)?.Scheme == "https" && !httpsOnly.SecureOnly,
+        "distinguish HTTPS-only sources from an upgrade of an HTTP original");
     var off = new LivePlaylist(false);
     Check(off.Resolve(source)?.AbsoluteUri == secure, "HTTP disabled still tries HTTPS");
     off.OnStartupFailure();
@@ -448,6 +496,38 @@ try
     Check(rejected, "Reject an invalid stored ID");
 }
 finally { profile.Delete(recursive: true); }
+
+{
+    Channel sd = new("4", "Example", "", "", "", [], "40");
+    Channel hd = sd with { Name="Example HD", Number="5", ServiceId="50" };
+    var pair = ChannelPair.Find([sd,hd],hd)!;
+    Check(pair.HD == hd && pair.SD == sd && ChannelPair.Find([sd,hd],sd)==pair, "two-way subscribed HD and SD match");
+    Check(ChannelPair.Find([sd,hd,sd with {ServiceId="80"}],hd)==null &&
+        ChannelPair.Find([sd with {ParentalControl=true},hd],hd)==null &&
+        ChannelPair.Find([sd,hd with {Name="Example 4K"}],sd)==null, "reject ambiguous, locked and UHD feeds");
+    var now = new DateTime(2026,12,18,19,20,0);
+    Programme one = new(hd,new Show("News",60,""),now.AddMinutes(-20),now.AddMinutes(40));
+    var two = one with {Channel=sd};
+    bool Match(params Programme[] data) => pair.SameProgramme(data.ToLookup(x=>x.Channel.Key), now);
+    Check(Match(one,two) && !Match(one) && !Match(one,two with {Start=two.Start.AddSeconds(60)}) &&
+        !Match(one,two with {Show=new Show("Other",60,"")}), "auto requires matching current programme and exact slot");
+    var policy=new QualityPolicy();
+    TransferSample slow = new(1,3,2,0);
+    Check(policy.Observe(slow,4,true,1000)==null && policy.Observe(slow,4,true,9000)==null &&
+        policy.Observe(slow with {Serial=2},4,true,12000)==PictureMode.SD,
+        "slow connection downgrades only after two distinct slow segments");
+    policy.Reset(12000,false);
+    TransferSample fast = new(1,1.5,8,0);
+    Check(policy.Observe(fast,12,false,30000)==null, "cooldown blocks early promotion");
+    for (int i=0;i<3;i++)
+        Check(policy.Observe(fast with {Serial=i+2},10,false,42000+i*6000)==null,"wait for stable SD headroom");
+    Check(policy.Observe(fast with {Serial=5},10,false,60000)==PictureMode.HD, "stable bandwidth restores HD");
+    Check(AudioOption.Tag("rum")=="ron" && AudioOption.Tag("English")=="eng" &&
+        AudioOption.Tag("https://invalid")=="und" && !AudioOption.Valid("eng:-1"), "normalize and validate audio tags");
+    var watch = new LiveRecovery(0);
+    watch.DelayForPrompt(40000);
+    Check(!watch.Sample(41000,false,false,false), "time spent waiting for the PIN is not a stream stall");
+}
 
 sealed class HlsServer(string mode) : HttpMessageHandler
 {

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https:; media-src blob:; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:white;font:14px "Segoe UI",sans-serif;overflow:hidden}
+video{width:100vw;height:100vh;display:block;object-fit:contain}
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;width:min(94vw,850px);padding:14px 18px;display:flex;align-items:center;gap:12px;background:#101923f2;border:1px solid #445467;border-radius:14px;opacity:0;pointer-events:none;transition:opacity .18s}
+body.show #bar,#bar:hover{opacity:1;pointer-events:auto}
+button{background:#233345;color:white;border:1px solid #42526a;cursor:pointer;border-radius:7px;padding:9px 13px;font:600 14px "Segoe UI";white-space:nowrap}
+button:hover{border-color:#70e4cf}
+button:disabled{opacity:.55}
+#seek{accent-color:#70e4cf;min-width:50px;flex:1;cursor:pointer}
+#live{color:#70e4cf;background:#133931;border-color:#35776a}
+#pos{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:57px;text-align:right}
+</style>
+</head>
+<body>
+<video playsinline autoplay></video>
+<div id="bar">
+<button id="back" title="Rewind 30 seconds (Left)">−30 s</button>
+<button id="timeline">Rewind</button>
+<button id="pause" title="Play or pause (Space)">Pause</button>
+<input id="seek" type="range" step="0.25" min="0" max="1" value="0" aria-label="Programme position">
+<span id="pos"></span>
+<button id="live" title="Return to live (End)">Go live</button>
+</div>
+<script>
+'use strict';
+const v=document.querySelector('video'), $=id=>document.getElementById(id);
+let h, fatal=false, dragging=false, showTimer, slot=null, base=0, codec='', errors=0, status=0;
+function show(){
+    document.body.classList.add('show');
+    clearTimeout(showTimer);
+    showTimer=setTimeout(()=>{if(!dragging&&!v.paused)document.body.classList.remove('show')},3100);
+}
+function limits(){
+    if(!slot||!Number.isFinite(v.duration)||v.duration<=base)return null;
+    const elapsed=Math.max(0,Math.min(Date.now()/1000,slot.end)-slot.start);
+    return {start:base,end:Math.min(v.duration,base+elapsed)};
+}
+function clock(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function seekTo(t){
+    const l=limits();
+    if(!l)return;
+    v.currentTime=Math.max(l.start,Math.min(l.end,t));
+    show();
+}
+function jump(n){
+    if(slot)seekTo(v.currentTime+n);
+    else if(n<0)chrome.webview.postMessage('rewind');
+}
+function freezeLive(){
+    if(slot||v.ended||v.readyState<2)return null;
+    const stamp=h.playingDate?.getTime();
+    v.pause();
+    $('pause').textContent='Resume';
+    show();
+    return Number.isFinite(stamp)?stamp/1000:0;
+}
+function pause(){if(!slot){chrome.webview.postMessage('pause');return;}if(v.ended)seekTo(base);if(v.paused)v.play().catch(()=>{});else v.pause();show()}
+function goLive(){if(slot)chrome.webview.postMessage('live')}
+function paint(){
+    const l=limits();
+    if(!l||dragging)return;
+    $('seek').min=l.start;
+    $('seek').max=l.end;
+    $('seek').value=v.currentTime;
+    $('pos').textContent=clock(v.currentTime-l.start)+' / '+clock(l.end-l.start);
+    $('pause').textContent=v.ended?'Replay':v.paused?'Play':'Pause';
+    $('back').disabled=v.currentTime-l.start<1;
+}
+$('back').onclick=()=>jump(-30);
+$('timeline').onclick=()=>chrome.webview.postMessage('timeline');
+$('pause').onclick=pause;
+$('live').onclick=goLive;
+$('seek').oninput=()=>{dragging=true;$('pos').textContent=clock(Number($('seek').value)-base)};
+$('seek').onchange=()=>{dragging=false;seekTo(Number($('seek').value))};
+$('seek').onblur=()=>{dragging=false};
+v.ondblclick=()=>chrome.webview.postMessage('fullscreen');
+window.onmousemove=show;
+window.onkeydown=e=>{
+    if(e.ctrlKey&&e.code==='KeyI'){e.preventDefault();if(!e.repeat)chrome.webview.postMessage('stats');return}
+    if(e.ctrlKey||e.altKey||e.metaKey)return;
+    const act={ArrowLeft:()=>jump(-30),Space:pause,End:goLive}[e.code];
+    if(act){e.preventDefault();act()}
+};
+v.onplaying=show;
+function endPosition(){return slot&&v.ended?Math.max(0,v.currentTime-base):null}
+v.onended=()=>{show();if(slot)chrome.webview.postMessage('ended')};
+setInterval(paint,400);
+function start(source,programme){
+    if(!window.Hls?.isSupported())return false;
+    slot=programme;
+    $('timeline').hidden=!!slot;
+    for(const id of ['seek','pos','live'])$(id).hidden=!slot;
+    $('bar').style.width=slot?'':'auto';
+    const offset=slot?.back?Math.max(0,Math.min(Date.now()/1000,slot.end)-slot.start-slot.back):(slot?.resume||0);
+    h=new Hls({enableWorker:false,enableSoftwareAES:false,backBufferLength:20,maxBufferLength:30,
+        maxMaxBufferLength:60,liveDurationInfinity:!slot,startPosition:slot?offset:-1,
+        maxLiveSyncPlaybackRate:1,lowLatencyMode:false,liveSyncDurationCount:3,
+        xhrSetup:x=>{x.withCredentials=false}});
+    if(slot){
+        h.once(Hls.Events.LEVEL_LOADED,(_,data)=>{
+            const stamp=data.details.fragments[0]?.programDateTime;
+            const lead=slot.start-stamp/1000;
+            if(lead>0&&lead<15)base=lead;
+        });
+        v.onloadedmetadata=()=>{
+            v.onloadedmetadata=null;
+            const l=limits();
+            if(l)seekTo(Math.min(l.start+offset,Math.max(l.start,l.end-0.5)));
+        };
+    }
+    h.on(Hls.Events.ERROR,(_,e)=>{errors++;fatal||=!!e.fatal;status=e.response?.code||status});
+    h.on(Hls.Events.BUFFER_CODECS,(_,tracks)=>{codec=String(tracks.video?.codec||'').slice(0,24)});
+    h.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{fatal=true}));
+    h.attachMedia(v);
+    h.loadSource(source);
+    return true;
+}
+function sample(){
+    const l=limits(),q=v.getVideoPlaybackQuality();
+    let buffer=0;
+    for(let i=0;i<v.buffered.length;i++)
+        if(v.buffered.start(i)<=v.currentTime&&v.buffered.end(i)>=v.currentTime)buffer=v.buffered.end(i)-v.currentTime;
+    return {time:Math.round(v.currentTime*1000),width:v.videoWidth,height:v.videoHeight,
+        state:fatal||v.error?7:v.ended?(slot?4:7):v.paused&&v.readyState>=2?4:v.readyState>=2?3:2,
+        lost:q.droppedVideoFrames,frames:q.totalVideoFrames,buffer,
+        history:l?Math.max(0,v.currentTime-l.start):0,behind:!!slot,delay:l?Math.max(0,Date.now()/1000-slot.start-v.currentTime+base):0,
+        codec,errors,status,selected:h.audioTrack,audio:h.audioTracks.slice(0,64).map((a,id)=>({
+            id,label:String(a.name||'').slice(0,64),lang:String(a.lang||'').slice(0,16)}))};
+}
+</script>
+</body>
+</html>

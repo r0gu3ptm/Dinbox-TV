@@ -63,6 +63,7 @@ public partial class MainWindow : Window
                 ConnectDinbox(this, new RoutedEventArgs());
             }
         };
+        SetupLiveTools();
         connectionTimer.Tick += CheckConnection;
         archiveTimer.Tick += LoadVisibleArchives;
         clock.Tick += (_, _) => { if (view == View.Guide && channels.Length > 0) RefreshClock(); QueueArchives(); };
@@ -167,13 +168,24 @@ public partial class MainWindow : Window
             "Dinbox TV", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void ManagePlayback(object sender, RoutedEventArgs e) => PlaybackDialog.Manage(this);
+    private void ManagePlayback(object sender, RoutedEventArgs e)
+    {
+        PlaybackDialog.Manage(this, preferences);
+        SaveViewing();
+        if (dinbox != null) dinbox.WebRewind = preferences.WebRewind;
+    }
 
     private void ConnectDinbox(object sender, RoutedEventArgs e)
     {
         if (dinbox is null)
         {
-            dinbox = new DinboxPortal(this);
+            dinbox = new DinboxPortal(this) { WebRewind = preferences.WebRewind };
+            dinbox.ReturnLiveRequested += async () => await BackToLiveAsync();
+            dinbox.PauseRequested += async () => await ToggleLivePauseAsync();
+            dinbox.TimelineRequested += async () => await OpenTimelineAsync();
+            dinbox.RecordingEnded += async () => await ContinueRecordingAsync();
+            dinbox.StepBackRequested += async () => await RewindProgrammeAsync(30);
+            dinbox.StatsRequested += () => ToggleStats(this, new RoutedEventArgs());
             dinbox.GuideChanged += DisplayPortalData;
             dinbox.CatalogueUnavailable += message =>
             {
@@ -197,13 +209,14 @@ public partial class MainWindow : Window
                 replayFeeds[station.Key] = switched ? "SD" : ReplayGuide.Feed(station);
             dinbox.ReplaySourceChanged += (source, item) =>
             {
-                if (!replaying || !PlayerView.IsVisible) return;
+                if ((!replaying && watchingProgramme == null) || !PlayerView.IsVisible) return;
                 PlaybackMode.Text = "↺  REPLAY · SD";
                 PlayerLogo.DataContext = source;
                 NowPlaying.Text = $"{source.Name}   ·   {item.Title}   ·   {item.Day} {item.TimeRange}";
             };
             dinbox.VideoStarted += key =>
             {
+                if (pictureMode == PictureMode.Auto && qualityPair?.SD.Key == key) key = qualityPair.HD.Key;
                 if (key == preferences.LastChannel || !channels.Any(c => c.ServiceId == key && !c.ParentalControl)) return;
                 preferences.LastChannel = key;
                 SaveViewing();
@@ -221,6 +234,7 @@ public partial class MainWindow : Window
             };
             dinbox.LiveNotice += message =>
             {
+                if (message.Length == 0 && programmeMessage != null && MessageText.Text == programmeMessage) return;
                 MessageText.Text = message;
                 LiveMessage.IsOpen = message.Length > 0 && IsActive && PlayerView.IsVisible;
             };
@@ -237,6 +251,14 @@ public partial class MainWindow : Window
         bool first = channels.Length == 0;
         bool newList = !ReferenceEquals(channels, live);
         channels = live;
+        if (newList && view == View.Player && !replaying && watchingProgramme == null && liveTimer.IsEnabled)
+        {
+            qualityPair = live.FirstOrDefault(c => c.Key == playingKey) is { } playing
+                ? ChannelPair.Find(live, playing) : null;
+            if (qualityPair == null) rollbackKey = expectedAudio = null;
+            nextListings = 0;
+            RenderTools();
+        }
         if (newList)
         {
             guideArchives.Clear();
@@ -365,11 +387,17 @@ public partial class MainWindow : Window
 
     private void HideOverlays()
     {
+        TimelinePopup.IsOpen = false;
         FullscreenBar.IsOpen = ChannelPanel.IsOpen = false;
     }
 
     private void CheckPlayerEdge()
     {
+        if (IsActive && (TimelinePopup.IsOpen || FullSound.IsDropDownOpen || FullQuality.IsDropDownOpen))
+        {
+            hideBarAt = Environment.TickCount64 + 1000;
+            return;
+        }
         if (!IsActive || WindowState != WindowState.Maximized || !GetCursorPos(out var cursor))
         {
             HideOverlays();
@@ -475,6 +503,7 @@ public partial class MainWindow : Window
             replaying = false;
             PlaybackMode.Text = "●  LIVE";
             playingKey = channel.Key;
+            BindLiveTools(channel, reason);
             PlayerLogo.DataContext = channel;
             NowPlaying.Text = $"{channel.Number}   {channel.Name}";
             selected = ProgrammeAtGuideTime(channel);
@@ -506,7 +535,11 @@ public partial class MainWindow : Window
         if (!started && replay == null) portal.Health.Write($"tune-failed reason={reason} target={PlaybackLog.ChannelNumber(channel)}");
         if (!PlayerView.IsVisible || dinbox != portal) return;
         BackButton.IsEnabled = true;
-        if (started) return;
+        if (started)
+        {
+            if (replay == null) BindLiveTools(channel, reason);
+            return;
+        }
         ShowGuide();
         ChannelCount.Text = $"Could not start {channel.Name}. Open Dinbox portal to check for a prompt or choose Reload.";
     }

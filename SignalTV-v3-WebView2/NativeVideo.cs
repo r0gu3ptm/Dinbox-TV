@@ -7,7 +7,7 @@ namespace SignalTV;
 
 // Optional VLC 3.x video surface for UHD on Windows systems without browser HEVC.
 // Resolve only a known x64 library, never an arbitrary DLL in the working directory.
-internal sealed class NativeVideo : HwndHost
+internal sealed partial class NativeVideo : HwndHost
 {
 #if DINBOX_STANDALONE
     private static readonly string Library = Path.Combine(AppContext.BaseDirectory, "Player", "libvlc.dll");
@@ -16,7 +16,7 @@ internal sealed class NativeVideo : HwndHost
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VideoLAN", "VLC", "libvlc.dll");
 #endif
     private static readonly Lazy<IntPtr> Engine = new(CreateEngine);
-    private IntPtr surface, player;
+    private IntPtr surface, player, activeMedia;
     internal event Action? DoubleClicked;
     internal static bool Available => Engine.Value != IntPtr.Zero;
 
@@ -69,27 +69,34 @@ internal sealed class NativeVideo : HwndHost
 
     private LocalHls? relay;
     private CancellationTokenSource? opening;
+    internal double? ProgrammeTime(long milliseconds) => relay?.FirstUtc + milliseconds / 1000d;
+    internal int ManifestStatus { get; private set; }
     internal string? DownloadSummary => relay?.Summary;
     internal async Task<bool> PlayAsync(string source, LivePlaylist playlist, PlaybackLog health, bool adaptive)
     {
         if (surface == IntPtr.Zero || !Available || playlist.Resolve(source) is not { } mediaUri) return false;
         health.Write($"decoder-open player=VLC transport={mediaUri.Scheme} fallback={mediaUri.Scheme == "http"}");
         Stop();
+        ManifestStatus = 0;
+        Transport = mediaUri.Scheme.ToUpperInvariant();
         if (adaptive)
         {
             using var attempt = new CancellationTokenSource();
             opening = attempt;
-            var local = await LocalHls.OpenAsync(mediaUri, attempt.Token);
+            int result = 0;
+            var local = await LocalHls.OpenAsync(mediaUri, attempt.Token, code => result = code);
             if (attempt.IsCancellationRequested) { local?.Dispose(); return false; }
             opening = null;
+            ManifestStatus = result;
+            if (result >= 400) health.Write($"playlist-error transport={mediaUri.Scheme} http={result}");
             relay = local;
             if (local != null) health.Write("adaptive-start player=VLC");
         }
         var media = libvlc_media_new_location(Engine.Value, (relay?.Address ?? mediaUri).AbsoluteUri);
         if (media == IntPtr.Zero) return false;
-        try { player = libvlc_media_player_new_from_media(media); }
-        finally { libvlc_media_release(media); }
-        if (player == IntPtr.Zero) return false;
+        player = libvlc_media_player_new_from_media(media);
+        if (player == IntPtr.Zero) { libvlc_media_release(media); return false; }
+        activeMedia = media;
         libvlc_media_player_set_hwnd(player, surface);
         libvlc_video_set_mouse_input(player, 0);
         libvlc_video_set_key_input(player, 0);
@@ -140,6 +147,10 @@ internal sealed class NativeVideo : HwndHost
     {
         opening?.Cancel();
         opening = null;
+        Transport = "";
+        VideoCodec = "";
+        AudioTracks = [];
+        nextTrackPoll = 0;
         relay?.Dispose();
         relay = null;
         if (player == IntPtr.Zero) return;
@@ -147,6 +158,8 @@ internal sealed class NativeVideo : HwndHost
         player = IntPtr.Zero;
         libvlc_media_player_stop(old);
         libvlc_media_player_release(old);
+        libvlc_media_release(activeMedia);
+        activeMedia = IntPtr.Zero;
     }
 
     [DllImport("user32")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);

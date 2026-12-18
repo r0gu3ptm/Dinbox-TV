@@ -10,6 +10,8 @@ internal sealed class ViewingPreferences
 
     public HashSet<string> Favourites { get; init; } = [];
     public string? LastChannel { get; set; }
+    public Dictionary<string, string> Audio { get; init; } = [];
+    public bool WebRewind { get; set; }
     public bool ResumeLive { get; set; } = true;
 
     private static bool Valid(string? key) => int.TryParse(key, out int id) && id > 0 && key == id.ToString();
@@ -23,6 +25,11 @@ internal sealed class ViewingPreferences
             if (saved?.Favourites == null) return new();
             saved.Favourites.RemoveWhere(k => !Valid(k));
             if (!Valid(saved.LastChannel)) saved.LastChannel = null;
+            if (saved.Audio == null) return new ViewingPreferences {
+                Favourites = saved.Favourites, LastChannel = saved.LastChannel, ResumeLive = saved.ResumeLive
+            };
+            foreach (var key in saved.Audio.Keys.ToArray())
+                if (!Valid(key) || !AudioOption.Valid(saved.Audio[key])) saved.Audio.Remove(key);
             return saved;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
@@ -43,6 +50,8 @@ internal sealed class ViewingPreferences
                 var data = new ViewingPreferences {
                     Favourites = Favourites.Where(Valid).ToHashSet(),
                     LastChannel = Valid(LastChannel) ? LastChannel : null,
+                    Audio = Audio.Where(x => Valid(x.Key) && AudioOption.Valid(x.Value)).ToDictionary(),
+                    WebRewind = WebRewind,
                     ResumeLive = ResumeLive
                 };
                 File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(data));

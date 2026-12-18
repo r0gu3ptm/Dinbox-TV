@@ -2,6 +2,28 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
+## Live timeline and pause in 1.1.3 preview
+
+Select **Rewind** from the player header or at the top of full screen. Click the timeline or drag its handle. The labels show the broadcast time and distance behind live. Select **Play from here** or press Enter with the slider focused. Arrow keys adjust by a second and Page Up or Page Down by 30 seconds. The **Start** and quick jump buttons play immediately. The right edge stops at the aired portion of the programme.
+
+Use **Pause** while watching live, then **Resume** to play the same programme from the saved point in Dinbox’s archive. The player uses the broadcast timestamp when available and estimates it otherwise. If you want to skip the delay, choose **Rewind → Go live** while paused. Changing channels or leaving playback discards the pause point. When Dinbox offers an older bookmark for this same programme, the app opens the recording from the beginning to seek to the point you selected.
+
+Rewind needs a current, unambiguous recording included in your subscription. Live pause works on compatible VLC and independent WebView2 streams. PIN-protected channels are excluded. A recording can lag behind live by several seconds. If Dinbox changes a listing or the recording is unavailable, the app cannot guarantee the saved position.
+
+On compatible HTTPS recordings, move the pointer over the picture to see the timeline. It covers the recorded part of this programme. Use **Left** to go back 30 seconds, **Space** to pause or resume and **End** or **Go live** to return to the broadcast. Dinbox can supply a fixed snapshot. At its end the player can request a longer copy of the same programme. This may briefly interrupt playback. If the programme is finished or there is no extension, use **Go live**. The portal's own archive player may open on incompatible recordings and has different controls.
+
+VLC remains the default live player. **Playback → Prefer WebView2 for live TV** selects WebView2 for compatible HTTPS SD and HD broadcasts. Both live players use a separate private WebView2 for compatible start-over recordings. The Dinbox portal can refresh authorization without unloading this player. A sign-in prompt, loss of access or a failed media link can still interrupt playback.
+
+The media document loads the bundled hls.js 1.7.5 library (Apache 2.0). Source and notices are available at https://github.com/video-dev/hls.js and under Assets/WebPlayback. This player does not automate sign-in, copy authorization cookies or handle browser challenges.
+
+## Live player controls in 1.1
+
+* **Auto / HD / SD** appears when two unprotected, subscribed stations have one unambiguous name match after removing the HD suffix. Selecting an HD pair starts in Auto when adaptive downloading is enabled. Selecting SD directly keeps SD. Manual choices apply for the current tune. A feed change briefly interrupts the picture and can change the live delay.
+* Auto compares completed segment downloads with the encoded rate. It requires matching current guide titles and times, identified audio and sustained evidence of a slow connection. On SD, it waits at least 30 seconds before checking for sustained headroom over several more segments. It tries to retain the selected audio language. A failed picture or audio check triggers a return to the earlier feed. Guide matches cannot guarantee identical broadcast timing.
+* The **audio selector** appears for multiple player tracks. Selection is remembered by service ID, language and track order for regular live stations. PIN-protected preferences are never saved.
+* Select **Stats** or press **Ctrl+I** in live TV. Transfer speed and combined media rate use the most recent segment. The VLC buffer estimates delivered, unplayed seconds. A dash means that the player has no measurement. The panel also shows dropped frames, reconnect attempts and authorization status. Move to the top of full screen to reach the controls.
+* After two confirmed playlist 404s during native adaptive startup the player reports the missing feed and stops retrying. A new selection requests a fresh link. The app waits during parental input. It never enters or remembers a PIN.
+
 The supplied Dinbox wordmark appears on the welcome screen and in the guide. The Windows executable and windows use [Dinbox.ico](https://raw.githubusercontent.com/tassadaru/Dinbox-Windows/refs/heads/main/Dinbox.ico) from tassadaru/Dinbox-Windows. Both assets are embedded in the build.
 
 ## Online installer for Windows x64
@@ -94,7 +116,7 @@ The countdown shows the current attempt and time until the next tune. A new stre
 
 Open **TV guide → Playback → Adaptive downloading** to turn this feature on or off. It is on by default. Changes apply the next time you select a live channel. The existing HTTPS preference and optional HTTP fallback still apply.
 
-For supported single-quality HLS streams, Dinbox TV splits each MPEG-TS segment into 128 KiB parts and downloads them in parallel. It starts with six workers. If downloading a segment takes more than half its playback duration, it adds two workers, up to 32. If it takes less than a sixth, it removes one, down to two. The player can prefetch up to two more published segments in memory. This changes how quickly the player fills its buffer. The channel keeps its original picture quality.
+For supported single-quality HLS streams, Dinbox TV splits each MPEG-TS segment into 128 KiB parts and downloads them in parallel. It starts with six workers. If downloading a segment takes more than half its playback duration, it adds two workers, up to 32. If it takes less than a sixth, it removes one, down to two. The player can prefetch up to two more published segments in memory. This changes how quickly the player fills its buffer. Within a single feed the downloader keeps the original picture quality. The Auto control described below can also change feeds.
 
 VLC uses a temporary local relay bound to loopback. WebView2 can use the same downloader for eligible browser streams. Unsupported playlists continue through the normal player. If the server ignores byte ranges, the downloader can use whole segments.
 
@@ -143,7 +165,9 @@ HTTP exposes the temporary link and video to anyone monitoring the network and a
 
 ### Player behaviour
 
-Live E! HD uses the same 64-bit VLC 3.x library even when the browser can decode HD video. In testing the browser failed to retrieve the E! HD playlist. If VLC is unavailable, Dinbox TV tries the browser and reports a failed startup instead of repeatedly reloading it. Other HD stations and the archive keep their usual players.
+Starting with 1.0.1, eligible live HLS channels including Digi 24 HD use the independent VLC player even when the browser can decode the video. This keeps playback separate from portal navigation during a session refresh. Adaptive downloading also recognises single-variant playlists with a compatible media playlist on the same host. Playback still starts on HTTPS.
+
+The portal handles archives, PIN-protected channels and formats that need browser playback. An HTTPS-only stream that fails to start in VLC can also retry in the browser. A portal refresh can interrupt a browser-only feed.
 
 When VLC reports a video surface and an advancing clock, Dinbox TV sends the same stream-ready notification that the portal receives from its browser player. It ignores redundant replacement links while the decoder is playing normally. The app still accepts new links on a genuine stall or decoder failure.
 

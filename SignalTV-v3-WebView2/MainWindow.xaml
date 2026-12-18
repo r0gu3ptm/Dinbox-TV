@@ -322,8 +322,18 @@
                 <DockPanel>
                     <Button x:Name="BackButton" Style="{StaticResource ControlButton}" Content="←  TV guide"
                             Click="ReturnToGuide" ToolTip="Stop playback and return to the guide"/>
-                    <TextBlock DockPanel.Dock="Right" Text="Double-click for full screen  ·  Left edge for channels"
-                               Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                    <StackPanel x:Name="LiveTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0">
+                        <Button x:Name="LivePause" Style="{StaticResource ControlButton}" Content="Pause"
+                                Margin="0,0,7,0" Click="PauseLive" ToolTip="Pause live TV and resume from Dinbox (Space)"/>
+                        <Button x:Name="LiveRewind" Style="{StaticResource ControlButton}" Margin="0,0,7,0" Click="ProgrammeMenu"/>
+                        <ComboBox x:Name="LiveQuality" Style="{StaticResource ArchivePicker}" MinWidth="97" Height="36"
+                                  AutomationProperties.Name="Live picture quality" SelectionChanged="ChooseQuality" Margin="0,0,7,0"/>
+                        <ComboBox x:Name="LiveSound" Style="{StaticResource ArchivePicker}" MinWidth="102" MaxWidth="184"
+                                  Height="36" AutomationProperties.Name="Audio track" ToolTip="Audio track · remembered for this channel"
+                                  SelectionChanged="ChooseSound" Margin="0,0,7,0"/>
+                        <Button Style="{StaticResource ControlButton}" Content="Stats" Click="ToggleStats"
+                                ToolTip="Playback statistics  ·  Ctrl+I"/>
+                    </StackPanel>
                     <TextBlock x:Name="PlaybackMode" Text="●  LIVE" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="20,0,12,0"/>
                     <local:ChannelLogo x:Name="PlayerLogo" Margin="0,0,10,0"/>
@@ -334,6 +344,99 @@
             <Border x:Name="PlayerMount" Focusable="True"/>
         </DockPanel>
         <!-- WebView2 has its own HWND. A popup floats above it without resizing the video. -->
+        <Popup x:Name="Stats" PlacementTarget="{Binding ElementName=PlayerMount}" Placement="Relative"
+               StaysOpen="True" Focusable="False" IsHitTestVisible="False" AllowsTransparency="True">
+            <Border Width="310" Padding="18,14" CornerRadius="10" Background="#F0111822"
+                    BorderThickness="1" BorderBrush="#42566C">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right" Text="Ctrl+I" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Playback statistics" FontSize="16" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <TextBlock x:Name="StatsHeader" FontWeight="SemiBold" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
+                    <DockPanel Margin="0,10,0,10">
+                        <TextBlock Text="Video rate&#10;Download&#10;Buffer&#10;Dropped frames&#10;Reconnect attempts"
+                                   Foreground="{StaticResource Muted}" LineHeight="23" LineStackingStrategy="BlockLineHeight"/>
+                        <TextBlock x:Name="StatsValues" TextAlignment="Right" LineHeight="23" LineStackingStrategy="BlockLineHeight"/>
+                    </DockPanel>
+                    <Border BorderBrush="#354558" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                        <TextBlock x:Name="StatsNote" TextWrapping="Wrap" Foreground="#B8C8DC" FontSize="13"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Popup>
+        <Popup x:Name="TimelinePopup" PlacementTarget="{Binding ElementName=PlayerMount}"
+               Placement="Relative" StaysOpen="False" AllowsTransparency="True" PreviewKeyDown="TimelineKey">
+            <Border x:Name="TimelinePanel" Padding="20,16" Background="#F9101924" BorderBrush="#43566A"
+                    BorderThickness="1" CornerRadius="14">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ControlButton}" Content="×" Click="CloseTimeline"
+                                Padding="9,0" MinHeight="28" AutomationProperties.Name="Close rewind"/>
+                        <TextBlock x:Name="SeekOffset" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0"
+                                   FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                        <TextBlock x:Name="SeekTitle" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <Slider x:Name="LiveTimeline" IsMoveToPointEnabled="True" Height="34" Margin="0,7,0,0"
+                            Minimum="0" SmallChange="1" LargeChange="30" TickFrequency="1" IsSnapToTickEnabled="True"
+                            ValueChanged="SeekChanged" Cursor="Hand" AutomationProperties.Name="Position in current programme">
+                        <Slider.Template>
+                            <ControlTemplate TargetType="Slider">
+                                <Grid Background="Transparent">
+                                    <Track x:Name="PART_Track">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                                <RepeatButton.Template>
+                                                    <ControlTemplate TargetType="RepeatButton">
+                                                        <Border Height="6" Background="{StaticResource Accent}" CornerRadius="3,0,0,3"/>
+                                                    </ControlTemplate>
+                                                </RepeatButton.Template>
+                                            </RepeatButton>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb Width="18" Height="18">
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Ellipse Fill="{StaticResource Accent}" Stroke="#EEFFFF" StrokeThickness="2"/>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                                <RepeatButton.Template>
+                                                    <ControlTemplate TargetType="RepeatButton">
+                                                        <Border Height="6" Background="#43576B" CornerRadius="0,3,3,0"/>
+                                                    </ControlTemplate>
+                                                </RepeatButton.Template>
+                                            </RepeatButton>
+                                        </Track.IncreaseRepeatButton>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Slider.Template>
+                    </Slider>
+                    <Grid Margin="0,0,0,14">
+                        <TextBlock x:Name="SeekStart" Foreground="{StaticResource Muted}"/>
+                        <TextBlock x:Name="SeekClock" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="SeekEnd" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
+                    </Grid>
+                    <DockPanel>
+                        <Button x:Name="SeekPlay" DockPanel.Dock="Right" Style="{StaticResource ControlButton}" Content="Play from here"
+                                Background="#16423D" BorderBrush="#53CDB9" Foreground="{StaticResource Accent}" Click="PlayTimeline"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource ControlButton}" Content="Start" Tag="0" Click="PresetSeek" ToolTip="Start of programme"/>
+                            <Button Style="{StaticResource ControlButton}" Content="−30 s" Tag="30" Click="PresetSeek" Margin="6,0"/>
+                            <Button Style="{StaticResource ControlButton}" Content="−2 min" Tag="120" Click="PresetSeek"/>
+                            <Button Style="{StaticResource ControlButton}" Content="−5 min" Tag="300" Click="PresetSeek" Margin="6,0"/>
+                            <Button Style="{StaticResource ControlButton}" Content="−10 min" Tag="600" Click="PresetSeek"/>
+                            <Button Style="{StaticResource ControlButton}" Content="● Go live" Click="TimelineGoLive" Margin="6,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
         <Popup x:Name="LiveMessage" PlacementTarget="{Binding ElementName=PlayerMount}"
                Placement="Center" StaysOpen="True" Focusable="False" IsHitTestVisible="False">
             <Border Background="#111822" Padding="24,16" BorderBrush="#FF7947" BorderThickness="1">
@@ -350,6 +453,18 @@
                             IsEnabled="{Binding IsEnabled, ElementName=BackButton}"/>
                     <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="Exit full screen"
                             Click="ExitFullscreen" ToolTip="Return to windowed playback"/>
+                    <StackPanel x:Name="FullTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0">
+                        <Button x:Name="FullPause" Style="{StaticResource ControlButton}" Content="Pause"
+                                Margin="0,0,7,0" Click="PauseLive" ToolTip="Pause live TV and resume from Dinbox (Space)"/>
+                        <Button x:Name="FullRewind" Style="{StaticResource ControlButton}" Margin="0,0,7,0" Click="ProgrammeMenu"/>
+                        <ComboBox x:Name="FullQuality" Style="{StaticResource ArchivePicker}" MinWidth="97" Height="36"
+                                  AutomationProperties.Name="Live picture quality" SelectionChanged="ChooseQuality" Margin="0,0,7,0"/>
+                        <ComboBox x:Name="FullSound" Style="{StaticResource ArchivePicker}" MinWidth="102" MaxWidth="184"
+                                  Height="36" AutomationProperties.Name="Audio track" ToolTip="Audio track · remembered for this channel"
+                                  SelectionChanged="ChooseSound" Margin="0,0,7,0"/>
+                        <Button Style="{StaticResource ControlButton}" Content="Stats" Click="ToggleStats"
+                                ToolTip="Playback statistics  ·  Ctrl+I"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding Text, ElementName=PlaybackMode}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="20,0,12,0"/>
                     <local:ChannelLogo DataContext="{Binding DataContext, ElementName=PlayerLogo}" Margin="0,0,10,0"/>

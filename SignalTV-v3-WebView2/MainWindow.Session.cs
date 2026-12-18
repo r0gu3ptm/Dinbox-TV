@@ -19,6 +19,7 @@ public partial class MainWindow
 
     private void ShowView(View next)
     {
+        if (next != View.Player) CloseLiveTools();
         view = next;
         bool guide = next == View.Guide;
         bool interactive = next is View.Portal or View.SignIn;

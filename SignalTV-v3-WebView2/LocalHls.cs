@@ -18,27 +18,54 @@ internal sealed class LocalHls : IDisposable
     private readonly string root = "/" + Guid.NewGuid().ToString("N") + "/";
     private readonly Dictionary<string, LiveManifest.Piece> routes = new();
     private long nextId;
+    private readonly HashSet<string> served = [];
+    private double secondsServed, firstDuration;
+    private double? clockOrigin;
+    internal TransferSample Sample => fetch.Sample;
+    internal double? Buffer(long position)
+    {
+        lock (routes)
+        {
+            if (position <= 0 || firstDuration <= 0) return null;
+            // VLC may start one or more segments into the first live window.
+            double seconds = position / 1000d;
+            clockOrigin ??= Math.Floor(seconds / firstDuration) * firstDuration;
+            return Math.Clamp(secondsServed - (seconds - clockOrigin.Value), 0, Math.Min(secondsServed, 90));
+        }
+    }
     private byte[]? initial;
+    internal double? FirstUtc { get; }
     internal Uri Address { get; }
     internal string Summary => fetch.Summary();
 
     private LocalHls(Uri upstream, LiveManifest first)
     {
         origin = upstream;
+        FirstUtc = first.FirstUtc();
         initial = Rewrite(first);
         listener.Start(8);
         Address = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}{root}index.m3u8");
         _ = Task.Run(Listen);
     }
 
-    internal static async Task<LocalHls?> OpenAsync(Uri url, CancellationToken token)
+    internal static async Task<LocalHls?> OpenAsync(Uri url, CancellationToken token, Action<int>? report = null)
     {
         if (!LiveManifest.Eligible(url)) return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
-            var first = await Load(url, timeout.Token).ConfigureAwait(false);
+            var text = await Load(url, timeout.Token, report).ConfigureAwait(false);
+            if (text == null) return null;
+            // Resolve at most one same-origin hop under the original time budget.
+            // Refresh only the child media playlist for the rest of this tune.
+            if (LiveManifest.SingleVariant(url, text) is { } child)
+            {
+                url = child;
+                text = await Load(url, timeout.Token, report).ConfigureAwait(false);
+                if (text == null) return null;
+            }
+            var first = LiveManifest.Parse(url, text);
             token.ThrowIfCancellationRequested();
             return first == null ? null : new LocalHls(url, first);
         }
@@ -46,12 +73,13 @@ internal sealed class LocalHls : IDisposable
             or SocketException or InvalidDataException) { return null; }
     }
 
-    private static async Task<LiveManifest?> Load(Uri url, CancellationToken token)
+    private static async Task<string?> Load(Uri url, CancellationToken token, Action<int>? report = null)
     {
         using var resp = await AdaptiveHls.Network.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        report?.Invoke((int)resp.StatusCode);
         if (resp.StatusCode != HttpStatusCode.OK || resp.Content.Headers.ContentLength > 262144) return null;
         await resp.Content.LoadIntoBufferAsync(262144, token);
-        return LiveManifest.Parse(url, Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync(token)));
+        return Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync(token));
     }
 
     private byte[] Rewrite(LiveManifest manifest)
@@ -70,7 +98,11 @@ internal sealed class LocalHls : IDisposable
                 lines[piece.Line] = path;
             }
             if (routes.Count > 128)
-                foreach (var path in routes.Keys.Where(k => !lines.Contains(k)).ToArray()) routes.Remove(path);
+                foreach (var path in routes.Keys.Where(k => !lines.Contains(k)).ToArray())
+                {
+                    routes.Remove(path);
+                    served.Remove(path);
+                }
         }
         fetch.Update(manifest);
         return Encoding.UTF8.GetBytes(string.Join('\n',lines) + "\n");
@@ -82,7 +114,8 @@ internal sealed class LocalHls : IDisposable
         try
         {
             if (initial != null) { var first = initial; initial = null; return first; }
-            var next = await Load(origin,token);
+            var text = await Load(origin, token);
+            var next = text == null ? null : LiveManifest.Parse(origin, text);
             return next == null ? null : Rewrite(next);
         }
         finally { manifestLock.Release(); }
@@ -146,7 +179,16 @@ internal sealed class LocalHls : IDisposable
             string type = playlist ? "application/vnd.apple.mpegurl" : "video/mp2t";
             string reply = $"HTTP/1.1 200 OK\r\nContent-Type: {type}\r\nContent-Length: {content.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
             await socket.WriteAsync(Encoding.ASCII.GetBytes(reply),token);
-            if (request[0] == "GET") await socket.WriteAsync(content,token);
+            if (request[0] == "GET")
+            {
+                await socket.WriteAsync(content,token);
+                if (!playlist) lock (routes)
+                    if (routes.TryGetValue(request[1], out var segment) && served.Add(request[1]))
+                    {
+                        if (firstDuration == 0) firstDuration = segment.Duration;
+                        secondsServed += segment.Duration;
+                    }
+            }
         }
         catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException
             or HttpRequestException or InvalidDataException or ObjectDisposedException) { }

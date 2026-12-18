@@ -58,16 +58,16 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
         if (view === 'main' && window[leftLive] > performance.now() &&
             app.player?.isActive?.() === false && isNetworkNotice()) dismissNetworkNotice();
         if (view !== 'main' || app.player?.isActive?.()) delete window[leftLive];
-        if (display.getCurrentPopupScreenName()) {
+        if (activePopup()) {
             if (isAuthorizationExpired(view)) return 'expired';
             return 'prompt';
         }
         return view === 'main' || view === 'player' ? view : 'loading';
         """);
     internal event Action<string>? VideoStarted;
-    internal Task<bool> RequestProgrammesAsync(Channel station)
+    internal Task<bool> RequestProgrammesAsync(Channel station, bool forQuality = false)
     {
-        if (closed || inPlayer || station.ParentalControl || !channels.Contains(station) ||
+        if (closed || (inPlayer && !forQuality) || station.ParentalControl || !channels.Contains(station) ||
             !int.TryParse(station.ServiceId, out int id) || id <= 0) return Task.FromResult(false);
         return RunPlayerAsync($$"""
             if (activePopup() || !app.data?.requestChannelPrograms) return false;
@@ -104,6 +104,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
         browser.CoreWebView2.Navigate(current.AbsoluteUri);
     }
     private bool inPlayer;
+    internal bool WebRewind { get; set; }
 
     internal DinboxPortal(Window owner)
     {
@@ -175,7 +176,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
     private void FitBrowser()
     {
         if (closed || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return;
-        if (nativeVideo != null)
+        if (nativeVideo != null || rewindView != null)
         {
             // Keep the signed-in document active while VLC owns the visible surface.
             browser.Width = browser.Height = 1;
@@ -203,16 +204,12 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
         if (replay != null && (switching || channel.ParentalControl ||
             !replay.Available(DateTimeOffset.UtcNow.ToUnixTimeSeconds()))) return false;
         bool allowHttp = replay == null && HttpChoices.Local.AllowHttpFallback;
-        bool nativeHd = LivePlaylist.NeedsNativePlayer(channel.Name);
-        bool uhd = channel.Name.Contains("4K", StringComparison.OrdinalIgnoreCase) ||
-            channel.Name.Contains("UHD", StringComparison.OrdinalIgnoreCase);
-        bool vlc = replay == null && (nativeHd || uhd || allowHttp) && NativeVideo.Available;
+        // Reloading the portal destroys its video element. Give authorised live
+        // HLS its own decoder even for HD channels that WebView2 can decode.
+        bool vlc = LivePlaylist.CanUseNative(replay != null, channel.ParentalControl) && NativeVideo.Available;
         string startPlayer = replay != null ? ReplayScript(replay, ArchiveEntry.IsHD(channel.Name)) : $$"""
             if (display.getCurrentScreenName() !== 'player') display.showScreen('player', true);
             const allowNative = {{(vlc ? "true" : "false")}};
-            const nativeHd = {{(nativeHd ? "true" : "false")}};
-            const uhd = {{(uhd ? "true" : "false")}};
-            const allowHttp = {{(allowHttp ? "true" : "false")}};
             {{ConfigureLive}}
             screen.playChannel(false);
             """;
@@ -245,7 +242,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
                 """);
             if (!result || closed || page != generation || switching != inPlayer) return false;
             currentReplay = replay;
-            if (replay == null) StartMonitoring(id, vlc, allowHttp, nativeHd, channel, reason);
+            if (replay == null) StartMonitoring(id, vlc, allowHttp, channel, reason);
             else _ = CheckReplayAsync(channel, replay, page);
             if (switching)
             {
@@ -350,6 +347,10 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
                         app.popupScreen.hide(true);
                         window[dismissedNotice] = app.popupScreen;
                     }
+                    function pinPanel(name) {
+                        if (typeof name !== 'string' || name.replace(/[^a-z_]/ig,'') !== 'codeinput') return null;
+                        return (app[name+'Screen'] || app.codeInputScreen)?.getSelfObject?.();
+                    }
                     function activePopup() {
                         const name = display.getCurrentPopupScreenName();
                         // Dinbox may retry a failed archive request after the player
@@ -372,6 +373,11 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
                             app.popupScreen.popupMessageElement?.textContent?.trim() === '' &&
                             app.popupScreen.popupHeaderElement?.textContent?.trim() === '') return '';
                         delete window[dismissedNotice];
+                        // The portal may retain the code input screen name and its text
+                        // after acceptance. A stacked, visible or focused dialog is active.
+                        const panel = pinPanel(name);
+                        if (panel && display.getLengthOfPopupHistory?.() === 0 &&
+                            panel.getClientRects?.().length === 0 && !panel.contains(document.activeElement)) return '';
                         return name;
                     }
                     {{command}}
@@ -445,7 +451,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
             core.Settings.IsWebMessageEnabled = false;
             core.ContainsFullScreenElementChanged += (_, _) =>
             {
-                if (!closed && inPlayer && template && nativeVideo == null)
+                if (!closed && inPlayer && template && nativeVideo == null && rewindView == null)
                     PlayerFullscreenChanged?.Invoke(core.ContainsFullScreenElement);
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(SignalIdentity.DocumentInterface());

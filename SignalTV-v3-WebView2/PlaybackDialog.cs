@@ -8,7 +8,7 @@ internal sealed class PlaybackDialog : Window
 {
     private readonly CheckBox fallback;
 
-    private PlaybackDialog(Window owner)
+    private PlaybackDialog(Window owner, ViewingPreferences preferences)
     {
         Owner = owner;
         Icon = owner.Icon;
@@ -31,6 +31,15 @@ internal sealed class PlaybackDialog : Window
         {
             Text = "Dinbox TV tries HTTPS first on every channel.",
             Margin = new Thickness(0, 6, 0, 20), Foreground = (Brush)owner.FindResource("Muted")
+        });
+        var rewind = new CheckBox {
+            Content = "Prefer WebView2 for live TV", FontSize = 16, FontWeight = FontWeights.SemiBold,
+            IsChecked = preferences.WebRewind, Foreground = owner.Foreground, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        body.Children.Add(rewind);
+        body.Children.Add(new TextBlock {
+            Text = "Use WebView2 for compatible HTTPS channels. Leave off to prefer VLC for multi-track audio. Both players offer Rewind using Dinbox recordings.",
+            Margin = new Thickness(0, 8, 0, 16), TextWrapping = TextWrapping.Wrap, LineHeight = 20
         });
         var adaptive = new CheckBox {
             Content = "Adaptive downloading", FontSize = 16, FontWeight = FontWeights.SemiBold,
@@ -70,7 +79,11 @@ internal sealed class PlaybackDialog : Window
             Margin = new Thickness(10, 0, 0, 0), Foreground = (Brush)owner.FindResource("Accent") };
         save.Click += (_, _) =>
         {
-            if (DownloadChoice.Save(adaptive.IsChecked == true) && HttpChoices.Local.Save(fallback.IsChecked == true)) DialogResult = true;
+            if (DownloadChoice.Save(adaptive.IsChecked == true) && HttpChoices.Local.Save(fallback.IsChecked == true))
+            {
+                preferences.WebRewind = rewind.IsChecked == true;
+                DialogResult = true;
+            }
             else MessageBox.Show(this, "Couldn’t save all playback settings. Please check your choices.",
                 "Dinbox TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
@@ -80,5 +93,5 @@ internal sealed class PlaybackDialog : Window
         Loaded += (_, _) => fallback.Focus();
     }
 
-    internal static void Manage(Window owner) => new PlaybackDialog(owner).ShowDialog();
+    internal static void Manage(Window owner, ViewingPreferences preferences) => new PlaybackDialog(owner, preferences).ShowDialog();
 }

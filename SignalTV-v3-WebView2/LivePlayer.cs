@@ -22,8 +22,8 @@ internal sealed partial class DinboxPortal
         };
         const original = config && Object.fromEntries(Object.keys(tuning).map(k => [k, config[k]]));
         const session = window[liveKey] = {
-            id, pending: null, picture: null, lastFrames: 0, sampledStill: false,
-            canRetryNative: false, startupError: false,
+            id, programme: 0, pending: null, picture: null, lastFrames: 0, sampledStill: false,
+            startupError: false,
             menuLoss: false, lastTime: 0, stalledAt: 0, gapSkipped: false,
             sources: 0, networkErrors: 0, mediaErrors: 0, status: 0,
             remember(video, frames) {
@@ -54,8 +54,7 @@ internal sealed partial class DinboxPortal
                 const host = document.fullscreenElement || document.documentElement;
                 if (c.parentNode !== host) host.appendChild(c);
             },
-            native: allowNative && !!config && typeof play === 'function' &&
-                (nativeHd || (uhd && !window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.90"'))),
+            native: allowNative && !!config && typeof play === 'function',
             dispose() {
                 if (trackErrors) hls.off('hlsError', onError);
                 this.hold(false);
@@ -72,30 +71,31 @@ internal sealed partial class DinboxPortal
             if (event?.type === 'networkError') {
                 session.networkErrors++;
                 const code = event.response?.code;
-                if (event.fatal && !code && session.canRetryNative) session.startupError = true;
+                if (event.fatal && !code && !session.native && !session.lastFrames) session.startupError = true;
                 if (Number.isInteger(code) && code >= 400 && code <= 599) session.status = code;
             } else if (event?.type === 'mediaError') session.mediaErrors++;
         }
         if (trackErrors) hls.on('hlsError', onError);
         function playLive(source) {
             if (display.getCurrentScreenName() === 'player' &&
-                Number(screen.getChannel()?.id) === id && app.player.getMode() === app.player.MODE_LIVETV) {
+                Number(screen.getChannel()?.id) === id && (session.programme ?
+                app.player.getMode() === app.player.MODE_TVARCHIVE && Number(screen.getProgram()?.id) === session.programme :
+                app.player.getMode() === app.player.MODE_LIVETV)) {
                 if (!source && session.native) return;
                 if (source) {
                     session.sources++;
-                    session.startupError = session.canRetryNative = false;
+                    session.startupError = false;
                     const target = new URL(source, document.baseURI);
                     const hlsUrl = ['http:', 'https:'].includes(target.protocol) && !target.username &&
                         !target.password && target.pathname.endsWith('.m3u8');
+                    if (session.native && session.programme && !hlsUrl) {session.startupError=true;return;}
                     if (session.native && hlsUrl) {
                         session.pending = target.href;
                         return;
                     }
                     session.native = false;
                     if (target.protocol === 'http:') {
-                        // Keep the browser on HTTPS. A browser startup failure
-                        // can hand the next fresh playlist to the native player.
-                        session.canRetryNative = allowNative && allowHttp && hlsUrl && !target.port;
+                        // HTTP fallback is handled only by LivePlaylist in VLC.
                         target.protocol = 'https:';
                         arguments[0] = target.href;
                     }
@@ -113,8 +113,33 @@ internal sealed partial class DinboxPortal
         const view = display.getCurrentScreenName();
         // Let the session timer handle expiry before a prompt can tear down VLC.
         if (session.native && isAuthorizationExpired(view)) return {expired:true};
+        const pin = pinPanel(display.getCurrentPopupScreenName());
+        if (pin?.getClientRects?.().length && display.getLengthOfPopupHistory?.() === 1 &&
+            /parental|pin\s*code|enter\s*pin/i.test(pin.innerText || '')) return {pin:true};
         const channel = Number(screen.getChannel()?.id);
-        const playing = view === 'player' && channel === session.id && app.player.getMode() === app.player.MODE_LIVETV;
+        // The portal can offer an old bookmark when opening the same recording.
+        // Load the full timeline so the new, explicit selection remains authoritative.
+        if (session.programme && session.native && !session.supplied && (!session.sources || session.pending) && view === 'player' &&
+            channel === session.id && Number(screen.getProgram()?.id) === session.programme &&
+            display.getCurrentPopupScreenName() === 'popup' && display.getLengthOfPopupHistory?.() === 1) {
+            const box = app.popupScreen?.getSelfObject?.();
+            const options = box ? Array.from(box.querySelectorAll('li')).filter(e=>e.getClientRects().length) : [];
+            if (!session.bookmarkAnswered && options.length === 2 &&
+                !box.querySelector('input,textarea,[contenteditable=true]') &&
+                /^You stopped at the \d{1,3}:\d\d:\d\d\s*Continue watching\s*Start from the beginning$/.test(box.innerText.trim()) &&
+                options[0].innerText.trim() === 'Continue watching' &&
+                options[1].innerText.trim() === 'Start from the beginning') {
+                session.bookmarkAnswered = true;
+                options[1].click();
+                // As with a reconnect notice, the portal can leave "popup" as
+                // the current name after closing an empty, unstacked dialog.
+                window[dismissedNotice] = app.popupScreen;
+                return {native:true,sources:0};
+            }
+        }
+        const playing = view === 'player' && channel === session.id && (session.programme ?
+            app.player.getMode() === app.player.MODE_TVARCHIVE && Number(screen.getProgram()?.id) === session.programme :
+            app.player.getMode() === app.player.MODE_LIVETV);
         const menu = view === 'main' && (!channel || channel === session.id);
         if (!playing && !menu) {
             session.hold(false);
@@ -140,6 +165,7 @@ internal sealed partial class DinboxPortal
         session.menuLoss = false;
         if (session.native) {
             const pending = session.pending;
+            if (pending) session.supplied = true;
             session.pending = null;
             return {native:true, pending, notice, sources:session.sources};
         }
@@ -175,7 +201,13 @@ internal sealed partial class DinboxPortal
             if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime)
                 buffer = Math.round(v.buffered.end(i) - v.currentTime);
         }
+        const h = app.device.hls;
+        const audio = Array.from(h?.audioTracks || []).slice(0,64).map((t,i)=>({
+            id:i, label:String(t.name||'').slice(0,64), lang:String(t.lang||'').slice(0,16)
+        }));
         return { frames, advancing, buffer, notice, sources:session.sources,
+            width:v.videoWidth, height:v.videoHeight, lost:q.droppedVideoFrames,
+            selected:h?.audioTrack ?? -1, audio,
             network:session.networkErrors, media:session.mediaErrors, status:session.status,
             paused: v.seeking || (v.paused && !v.ended && !v.error && v.readyState >= 2),
             failed: v.ended || v.error?.code === 2 || v.error?.code === 3 || (session.startupError && !frames),
@@ -187,7 +219,9 @@ internal sealed partial class DinboxPortal
         bool failed = false, bool prompt = false, bool unsupported = false, bool advancing = false,
         bool menu = false, bool notice = false, int sources = 0, int buffer = 0, int network = 0,
         int media = 0, int status = 0, int videoError = 0, bool ended = false, bool startupError = false,
-        bool expired = false);
+        bool expired = false, bool pin = false, uint width = 0, uint height = 0, int? lost = null,
+        int selected = -1, WebAudio[]? audio = null);
+    private sealed record WebAudio(int id, string label, string lang);
 
     // Mirror the browser player's stream-ready notification only after
     // the external decoder has produced a picture and advanced its clock.
@@ -196,7 +230,8 @@ internal sealed partial class DinboxPortal
         if (!live?.native || live.id !== id || live.sources !== sourceNumber ||
             activePopup() || display.getCurrentScreenName() !== 'player' ||
             Number(screen.getChannel()?.id) !== live.id ||
-            app.player.getMode() !== app.player.MODE_LIVETV ||
+            (live.programme ? app.player.getMode() !== app.player.MODE_TVARCHIVE ||
+                Number(screen.getProgram()?.id) !== live.programme : app.player.getMode() !== app.player.MODE_LIVETV) ||
             typeof app.device.onStreamInfoReady !== 'function') return false;
         app.device.onStreamInfoReady();
         return true;
@@ -216,9 +251,9 @@ internal sealed partial class DinboxPortal
         if (activePopup()) return false;
         if (app.player.isActive()) app.player.stop();
         if (!screen.resetCategory(id) || activePopup()) return false;
-        if (session.canRetryNative && session.lastFrames === 0) {
-            session.native = true;
-            session.canRetryNative = false;
+        if (browserRetry) {
+            session.native = false;
+            session.pending = null;
             session.hold(false);
         }
         screen.playChannel(false);
@@ -238,10 +273,10 @@ internal sealed partial class DinboxPortal
 
     internal bool BeginNativeRefresh(string key)
     {
-        if (closed || !inPlayer || currentReplay != null || nativeVideo == null ||
-            recovery == null || service.ToString() != key || previousPosition <= 0 ||
-            nativeVideo.Sample() is not { State: 3, Width: > 0, Time: > 0 } info) return false;
+        if (closed || !inPlayer || currentReplay != null || recovery == null || service.ToString() != key || previousPosition <= 0 ||
+            IndependentSample() is not { State: 2 or 3 or 4, Width: > 0, Time: > 0 } info) return false;
         nativeMode = NativeMode.Refreshing;
+        AuthStatus = "Refreshing in background";
         refreshPosition = info.Time;
         refreshStarted = Environment.TickCount64;
         refreshPage = generation;
@@ -251,9 +286,9 @@ internal sealed partial class DinboxPortal
 
     internal void FinishNativeRefresh()
     {
-        if (!RefreshingWithVideo || nativeVideo == null) return;
+        if (!RefreshingWithVideo || IndependentSample() is not { } info) return;
         nativeMode = NativeMode.Independent;
-        var info = nativeVideo.Sample();
+        AuthStatus = $"Renewed at {DateTime.Now:HH:mm:ss} · decoder kept";
         Health.Write($"background-refresh-complete decoder=kept state={info.State} timeMs={info.Time} " +
             $"advancedMs={info.Time - refreshPosition} elapsedMs={Environment.TickCount64 - refreshStarted}");
     }
@@ -266,7 +301,7 @@ internal sealed partial class DinboxPortal
             !screen.resetCategory(id) || Number(screen.getChannel()?.id) !== id) return false;
         display.showScreen('player', true);
         if (activePopup()) return false;
-        const allowNative = true, nativeHd = true, uhd = false, allowHttp = false;
+        const allowNative = true;
         {{ConfigureLive}}
         session.sources = {{starts}};
         screen.playChannel(false);
@@ -279,16 +314,26 @@ internal sealed partial class DinboxPortal
     internal event Action<string>? LiveNotice;
     internal event Action? ToggleNativeFullscreen;
 
-    private void StartMonitoring(int id, bool allowNative, bool allowHttp, bool nativeHd, Channel channel, TuneReason reason)
+    private void StartMonitoring(int id, bool allowNative, bool allowHttp, Channel channel, TuneReason reason,
+        ArchiveEntry? programme = null, int rewindBy = 0)
     {
         StopMonitoring("retuned");
         Health.Begin(channel, reason, allowHttp);
+        CurrentInfo = new();
+        PlaylistMissing = false;
+        AuthStatus = reason == TuneReason.AuthorizationResume ? "Renewed · stream reopened" : "Active";
+        if (reason is not (TuneReason.AutomaticQuality or TuneReason.QualityRollback or TuneReason.QualitySelection))
+            Reconnects = 0;
         adaptive = DownloadChoice.Enabled;
+        StartOverItem = programme;
+        backSeconds = rewindBy;
+        tryRewind = programme != null || WebRewind && allowNative && !channel.Name.Contains("4K",StringComparison.OrdinalIgnoreCase) &&
+            !channel.Name.Contains("UHD",StringComparison.OrdinalIgnoreCase);
         service = id;
         previousPosition = 0;
         recovery = new LiveRecovery(Environment.TickCount64);
         _ = WatchLiveAsync(recovery, allowNative ? new LivePlaylist(allowHttp) : null,
-            !allowNative && nativeHd);
+            !allowNative && channel.Name == "E! HD");
     }
 
     private void StopMonitoring(string reason)
@@ -300,9 +345,18 @@ internal sealed partial class DinboxPortal
         nativeMode = NativeMode.Portal;
         if (recovery != null) Health.Write($"monitor-stopped reason={reason}");
         recovery = null;
+        PausedPoint = null;
+        heldLive = null;
+        StartOverItem = null;
+        LiveNotice?.Invoke("");
+        ReleaseNative();
+    }
+
+    private void ReleaseNative()
+    {
+        CloseRewind();
         frozenPicture.Source = null;
         viewport.Children.Remove(frozenPicture);
-        LiveNotice?.Invoke("");
         if (nativeVideo == null) return;
         nativeVideo.Stop();
         viewport.Children.Remove(nativeVideo);
@@ -349,6 +403,8 @@ internal sealed partial class DinboxPortal
         try
         {
             bool confirmed = false;
+            long pinStarted = 0;
+            int missingPlaylists = 0;
             int starts = 0, acknowledged = 0;
             bool awaitingSource = false, atMenu = false;
             long nextProgress = watch.Started + 60000;
@@ -367,6 +423,17 @@ internal sealed partial class DinboxPortal
                 }
                 if (reading is { } sample)
                 {
+                    if (sample.pin)
+                    {
+                        if (pinStarted == 0) pinStarted = Environment.TickCount64;
+                        await Task.Delay(350);
+                        continue;
+                    }
+                    if (pinStarted > 0)
+                    {
+                        watch.DelayForPrompt(Environment.TickCount64 - pinStarted);
+                        pinStarted = 0;
+                    }
                     if (sample.prompt || sample.unsupported)
                     {
                         // Never retry through a PIN, sign-in, entitlement or codec prompt.
@@ -394,7 +461,7 @@ internal sealed partial class DinboxPortal
                     if (newSource)
                     {
                         string trigger = awaitingSource ? "after-retune" : starts == 0 ? "initial" : "portal";
-                        Health.Write($"source-received trigger={trigger} player={(sample.native ? "VLC" : "WebView")} starts={sample.sources}");
+                        Health.Write($"source-received trigger={trigger} player={(sample.native ? (tryRewind ? "WebView2-Rewind" : "VLC") : "WebView")} starts={sample.sources}");
                         awaitingSource = false;
                         starts = sample.sources;
                     }
@@ -407,15 +474,16 @@ internal sealed partial class DinboxPortal
                         {
                             // A portal retry may arrive while VLC is playing smoothly.
                             // Only replace a working decoder after a real interruption.
-                            var current = nativeVideo?.Sample();
-                            duplicateSource = current is { } infoNow &&
+                            var current = IndependentSample();
+                            duplicateSource = LivePaused || current is { } infoNow &&
                                 watch.KeepNativeDecoder(Environment.TickCount64, infoNow.State,
                                     infoNow.Width > 0 && infoNow.Time > previousPosition);
                             if (duplicateSource) Health.Write("duplicate-source-skipped decoder=kept");
                             else
                             {
-                                bool opened = await StartNativeAsync(sample.pending, playlist);
+                                bool opened = await StartIndependentAsync(sample.pending, playlist);
                                 if (closed || recovery != watch || !inPlayer) return;
+                                missingPlaylists = nativeVideo?.ManifestStatus == 404 ? missingPlaylists + 1 : 0;
                                 if (!opened)
                                 {
                                     Health.Write("decoder-open-failed player=VLC");
@@ -423,9 +491,13 @@ internal sealed partial class DinboxPortal
                                 }
                             }
                         }
-                        if (nativeVideo != null)
+                        if (rewindView is { } player)
                         {
-                            var info = nativeVideo.Sample();
+                            await PollRewind(player);
+                            if (closed || recovery != watch || !inPlayer) return;
+                        }
+                        if (IndependentSample() is { } info)
+                        {
                             state = info.State;
                             width = info.Width;
                             height = info.Height;
@@ -435,6 +507,7 @@ internal sealed partial class DinboxPortal
                             waitingForFirstPicture = info.Width == 0 && previousPosition <= 0;
                         }
                     }
+                    if (LivePaused) { paused = true; failed = false; }
                     bool firstPicture = !confirmed && !failed && !paused && position > previousPosition && previousPosition > 0;
                     if (firstPicture)
                     {
@@ -444,7 +517,7 @@ internal sealed partial class DinboxPortal
                     // A WebView decoder reset or a backgrounded window can
                     // zero its frame counter while the media clock keeps going.
                     failed |= sample.native && previousPosition > 0 && position <= 0 && !paused;
-                    bool moving = (sample.advancing || position > previousPosition) && !failed && !paused;
+                    bool moving = (sample.advancing || position > previousPosition || (rewind != null && position > 0 && position < previousPosition)) && !failed && !paused;
                     bool held = watch.HoldPicture;
                     long now = Environment.TickCount64;
                     bool exhausted = watch.Exhausted;
@@ -455,10 +528,12 @@ internal sealed partial class DinboxPortal
                     void Record(string action)
                     {
                         string metrics = sample.native
-                            ? $"player=VLC state={state} size={width}x{height} timeMs={position}"
+                            ? $"player={(rewind != null ? "WebView2-Rewind" : "VLC")} state={state} size={width}x{height} timeMs={position}"
                             : $"player=WebView frames={position} buffer={sample.buffer}s networkErrors={sample.network} mediaErrors={sample.media} http={sample.status} videoError={sample.videoError} ended={sample.ended} startupError={sample.startupError}";
                         Health.Write($"{action} {metrics} starts={starts} attempt={watch.Attempts}");
                     }
+                    if (retry && confirmed) Reconnects++;
+                    UpdateInfo(sample, moving, watch.HoldPicture, confirmed);
                     if (sample.notice) Record("network-notice");
                     if (firstPicture) Record("playback-confirmed");
                     if ((firstPicture || now >= nextProgress || retry) && DownloadSummary is { } stats)
@@ -486,12 +561,43 @@ internal sealed partial class DinboxPortal
                     }
                     // An HTTPS startup can time out without VLC reporting an
                     // error. Either way, request a fresh link for this tune.
-                    if (retry && nativeVideo?.DownloadSummary != null)
+                    bool browserRetry = false;
+                    if (retry && StartOverItem != null)
+                    {
+                        Health.Write($"start-over-ended http={rewind?.status ?? 0} confirmed={confirmed}");
+                        if (!confirmed && !IndependentVideo && !RefreshingWithVideo)
+                        {
+                            await TryPortalRecordingAsync(watch);
+                            return;
+                        }
+                        LiveNotice?.Invoke("Programme playback stopped. Select Go live to resume the broadcast.");
+                        return;
+                    }
+                    if (retry && !confirmed && missingPlaylists >= 2 && nativeVideo != null)
+                    {
+                        PlaylistMissing = true;
+                        StopMonitoring("repeated-playlist-404");
+                        CurrentInfo = new();
+                        LiveNotice?.Invoke("Dinbox returned HTTP 404 twice. This channel is unavailable. Try again later or choose another channel.");
+                        return;
+                    }
+                    if (retry && rewindView != null)
+                    {
+                        tryRewind = false;
+                        Health.Write($"rewind-fallback reason=PlaybackFailure http={rewind?.status ?? 0} player=VLC");
+                    }
+                    else if (retry && nativeVideo?.DownloadSummary != null)
                     {
                         // An upstream TLS success followed by a local delivery
                         // problem must not trigger an HTTP downgrade.
                         adaptive = false;
                         Health.Write("adaptive-bypass reason=RetryDirect");
+                    }
+                    else if (retry && !confirmed && sample.native && playlist is { SecureOnly: true })
+                    {
+                        // A secure stream may require the portal's browser playback
+                        // stack. Fall back once on startup, never during a refresh.
+                        browserRetry = true;
                     }
                     else if (retry && waitingForFirstPicture && playlist != null)
                     {
@@ -516,7 +622,7 @@ internal sealed partial class DinboxPortal
                         await RunPlayerAsync($"const id = {service}, sourceNumber = {starts};\n" + NativeReady);
                         if (closed || recovery != watch || !inPlayer) return;
                     }
-                    if (sample.native) UpdateNativePicture(watch.HoldPicture, moving);
+                    if (sample.native) UpdateNativePicture(LivePaused || watch.HoldPicture, moving);
                     else if (held != watch.HoldPicture || retry)
                     {
                         await RunPlayerAsync($$"""
@@ -534,8 +640,15 @@ internal sealed partial class DinboxPortal
                         // Re-enter the normal player for a fresh authorised tune. Never reuse a saved link.
                         bool independent = IndependentVideo;
                         awaitingSource = independent ? await RecoverIndependentAsync(starts) :
-                            await RunPlayerAsync($"const id = {service};\n" + RetuneLive);
+                            await RunPlayerAsync($"const id = {service}, browserRetry = {(browserRetry ? "true" : "false")};\n" + RetuneLive);
                         if (closed || recovery != watch || !inPlayer) return;
+                        if (browserRetry && awaitingSource && !independent)
+                        {
+                            Health.Write("browser-fallback reason=NativeStartupFailed");
+                            ReleaseNative();
+                            previousPosition = 0;
+                            adaptive = DownloadChoice.Enabled;
+                        }
                         if (independent && awaitingSource && IndependentVideo) nativeMode = NativeMode.Portal;
                         Health.Write($"retune-request accepted={awaitingSource} attempt={watch.Attempts}");
                     }

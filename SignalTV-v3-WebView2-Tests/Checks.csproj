@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Include="../SignalTV-v3-WebView2/PortalGuide.cs" Link="PortalGuide.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ChannelPicker.cs" Link="ChannelPicker.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/LiveQuality.cs" Link="LiveQuality.cs" />
     <Compile Include="../SignalTV-v3-WebView2/LiveRecovery.cs" Link="LiveRecovery.cs" />
     <Compile Include="../SignalTV-v3-WebView2/PlaybackLog.cs" Link="PlaybackLog.cs" />
     <Compile Include="../SignalTV-v3-WebView2/AdaptiveHls.cs" Link="AdaptiveHls.cs" />

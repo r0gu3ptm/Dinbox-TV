@@ -24,6 +24,7 @@
 /SignalTV-v3-WebView2/Assets/*
 !/SignalTV-v3-WebView2/Assets/Dinbox.ico
 !/SignalTV-v3-WebView2/Assets/Dinbox.png
+!/SignalTV-v3-WebView2/Assets/WebPlayback/
 /SignalTV-v3-WebView2-Tests/*
 !/SignalTV-v3-WebView2-Tests/Checks.csproj
 !/SignalTV-v3-WebView2-Tests/Program.cs

@@ -6,7 +6,7 @@
 [Setup]
 AppId=DinboxTV.Online.x64
 AppName=Dinbox TV
-AppVersion=1.0
+AppVersion=1.1.3-preview
 AppVerName=Dinbox TV
 AppPublisher=Dinbox TV
 DefaultDirName={localappdata}\Programs\Dinbox TV
@@ -47,6 +47,7 @@ Source: "{#AppFiles}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppFiles}\DinboxTV.*.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppFiles}\runtimes\win-x64\native\WebView2Loader.dll"; DestDir: "{app}\runtimes\win-x64\native"; Flags: ignoreversion
 Source: "{#AppFiles}\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
+Source: "Assets\WebPlayback\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "OnlineSetup\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "{tmp}\build\x64\*"; DestDir: "{app}\Player"; Excludes: "include\*,*.lib"; Flags: external recursesubdirs ignoreversion
 Source: "{tmp}\Runtime\*"; DestDir: "{app}\Runtime"; Flags: external recursesubdirs ignoreversion; Check: NeedDotNet

@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DinboxTV</AssemblyName>
+    <Version>1.1.3-preview</Version>
     <RootNamespace>SignalTV</RootNamespace>
     <Product>Dinbox TV</Product>
     <AssemblyTitle>Dinbox TV</AssemblyTitle>
@@ -14,6 +15,7 @@
     <ApplicationIcon>Assets\Dinbox.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\WebPlayback\*" LogicalName="Player.%(Filename)%(Extension)" />
     <Resource Include="Assets\Dinbox.ico" />
     <Resource Include="Assets\Dinbox.png" />
     <EmbeddedResource Include="ChannelLogos.zip" LogicalName="SignalTV.ChannelLogos.zip" Condition="'$(DinboxOnline)' != 'true'" />

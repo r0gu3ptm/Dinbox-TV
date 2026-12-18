@@ -9,6 +9,28 @@ internal sealed record ArchiveEntry(int Id, long Start, long End, string Title, 
     internal bool Available(long now) => Id > 0 && Start >= now - 7 * 86400 && Start < End && End <= now &&
         !string.IsNullOrWhiteSpace(Title);
 
+    // The programme currently airing is eligible for start-over only. Do not
+    // include it in the completed recordings returned by the seven-day guide.
+    internal bool InProgress(long now) => Id > 0 && Start >= now - 7 * 86400 &&
+        Start <= now && now < End && !string.IsNullOrWhiteSpace(Title);
+
+    internal static ArchiveEntry? Current(IEnumerable<ArchiveEntry> entries, long now)
+    {
+        var matches = entries.Where(p => p.InProgress(now)).DistinctBy(p => p.Id).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    internal double Aired(double now) => Math.Clamp(now - Start, 0, End - Start);
+
+    // A fixed programme offset must survive a long pause, a guide update or
+    // a programme change. Never apply a timestamp to a different recording.
+    internal bool Matches(ArchiveEntry other) =>
+        Id == other.Id && Start == other.Start && End == other.End && Title == other.Title;
+
+    internal double? PositionAt(double timestamp, double now) =>
+        double.IsFinite(timestamp) && timestamp >= Start && timestamp < End && timestamp <= now
+            ? timestamp - Start : null;
+
     // Keep language, region, numbers and punctuation. Only a separate HD word
     // denotes a quality variant, e.g. "France 24 HD ENG" -> "France 24 ENG".
     private static string[] Words(string value) =>
@@ -51,7 +73,7 @@ internal sealed record ArchiveEntry(int Id, long Start, long End, string Title, 
     internal ArchiveEntry? Match(IEnumerable<ArchiveEntry> recordings, long now)
     {
         var title = string.Join(" ", Words(Title));
-        var matches = recordings.Where(t => t.Start == Start && t.End == End && t.Available(now) &&
+        var matches = recordings.Where(t => t.Start == Start && t.End == End && (t.Available(now) || (InProgress(now) && t.InProgress(now))) &&
             string.Equals(string.Join(" ", Words(t.Title)), title, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }

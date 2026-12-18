@@ -4,19 +4,22 @@ namespace SignalTV;
 // playlist during this tune. Never reconstruct HTTP from an HTTPS-only URL.
 internal sealed class LivePlaylist(bool allowHttpFallback)
 {
-    internal static bool NeedsNativePlayer(string name) => name == "E! HD";
+    internal static bool CanUseNative(bool replay, bool protectedChannel) => !replay && !protectedChannel;
+    internal bool SecureOnly { get; private set; }
     internal bool Blocked { get; private set; }
     private string? candidateHost, failedHost;
 
     internal Uri? Resolve(string source)
     {
         candidateHost = null;
+        SecureOnly = false;
         Blocked = false;
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 || uri.IsLoopback ||
             !uri.AbsolutePath.EndsWith(".m3u8", StringComparison.Ordinal)) return null;
         if (uri.Scheme == "https")
         {
+            SecureOnly = true;
             failedHost = null;
             return uri;
         }

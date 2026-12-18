@@ -116,7 +116,53 @@ const fragmentList = new Function(...args, helper + windowScript);
 console.log('PASS WebView adaptive fragments only for current clear single-quality live playback');
 const script = key => live.split('private const string '+key+' = """')[1].split('"""')[0];
 const readLive = new Function(...args, helper + script('ReadLive'));
-const retune = new Function(...args, helper + script('RetuneLive'));
+function bookmark({id=84, depth=1, input=false, first='Continue watching', prompt='You stopped at the 00:15:20', started=0,pending=null,supplied=false}={}){
+    let chosen=0;
+    const box={innerText:prompt+'\n'+first+'Start from the beginning',getClientRects:()=>[{}],
+        querySelector:()=>input?{}:null,querySelectorAll:()=>[first,'Start from the beginning'].map((innerText,i)=>({
+            innerText,getClientRects:()=>[{}],click:()=>{chosen=i+1}
+        }))};
+    const app={popupScreen:{getSelfObject:()=>box},player:{getMode:()=>2,MODE_TVARCHIVE:2}};
+    const display={getCurrentScreenName:()=>'player',getCurrentPopupScreenName:()=>'popup',getLengthOfPopupHistory:()=>depth};
+    const screen={getChannel:()=>({id:65}),getProgram:()=>({id})};
+    const session={native:true,programme:84,id:65,sources:started,pending,supplied,hold(){}};
+    const win={[Symbol.for('SignalTV.live')]:session};
+    readLive(app,display,screen,win,{});
+    if(chosen){
+        // Only a dismissed, empty and unstacked bookmark may leave its name behind.
+        app.popupScreen.popupMessageElement={textContent:''};
+        app.popupScreen.popupHeaderElement={textContent:''};
+        display.getLengthOfPopupHistory=()=>0;
+        session.pending='recording';
+        assert.equal(readLive(app,display,screen,win,{}).pending,'recording');
+        app.popupScreen.popupMessageElement.textContent='Unrelated prompt';
+        assert.equal(readLive(app,display,screen,win,{}).prompt,true);
+    }
+    return chosen;
+}
+assert.equal(bookmark(),2);
+assert.equal(bookmark({started:1,pending:'pending'}),2);
+assert.equal(bookmark({started:1,pending:'pending',supplied:true}),0);
+for(const opt of [{id:99},{depth:2},{first:'Confirm'},{input:true},{prompt:'Enter PIN'},{started:1}])
+    assert.equal(bookmark(opt),0);
+console.log('PASS only resolve a matching archive bookmark for a newly requested position');
+
+{
+    let visible=true, depth=1, focused=false;
+    const box={innerText:'Enter PIN code',getClientRects:()=>visible?[{}]:[],contains:()=>focused};
+    const display={getCurrentPopupScreenName:()=>'code-input',getLengthOfPopupHistory:()=>depth,getCurrentScreenName:()=>'player'};
+    const app={codeInputScreen:{getSelfObject:()=>box}};
+    const panel=new Function('app','display','window','document',helper+'return activePopup()');
+    const active=()=>panel(app,display,{},{});
+    assert.equal(readLive(app,display,{}, {[Symbol.for('SignalTV.live')]:{}},{}).pin,true);
+    assert.ok(active());
+    visible=false; assert.ok(active());
+    depth=0; focused=true; assert.ok(active());
+    focused=false; assert.equal(active(),'');
+    visible=true; assert.ok(active());
+    console.log('PASS wait on the actual PIN dialog, ignore only its closed, unfocused and unstacked remnant');
+}
+const retune = new Function(...args, 'browserRetry', helper + script('RetuneLive'));
 function guideCase({view='main', message=warning, selected=5, depth=1, mode=1, input=false, button='Return'}={}) {
     let visible=!!message, plays=0, hides=0, stops=0;
     const root={getClientRects:()=>visible?[{}]:[],querySelector:()=>input?{}:null,
@@ -183,16 +229,19 @@ for (const options of [{message:serverError+' Enter PIN'},{message:serverError,d
 }
 console.log('PASS video server warning does not stop VLC or dismiss interactive prompts');
 const nativeReady = new Function('app','display','screen','window','id','sourceNumber',helper+script('NativeReady'));
-function started({native=true,id=5,source=2,mode=1,notice='',view='player'}={}) {
+function started({native=true,id=5,source=2,mode=1,programme=0,notice='',view='player'}={}) {
     let events=0;
-    const app={player:{getMode:()=>mode,MODE_LIVETV:1},device:{onStreamInfoReady(){events++}}};
+    const app={player:{getMode:()=>mode,MODE_LIVETV:1,MODE_TVARCHIVE:2},device:{onStreamInfoReady(){events++}}};
     const display={getCurrentPopupScreenName:()=>notice,getCurrentScreenName:()=>view};
-    const screen={getChannel:()=>({id:5})};
-    const win={[Symbol.for('SignalTV.live')]:{native,id:5,sources:2}};
+    const screen={getChannel:()=>({id:5}),getProgram:()=>({id:84})};
+    const win={[Symbol.for('SignalTV.live')]:{native,id:5,sources:2,programme}};
     nativeReady(app,display,screen,win,id,source);
     return events;
 }
 assert.equal(started(),1);
+assert.equal(started({mode:2,programme:84}),1);
+assert.equal(started({mode:1,programme:84}),0);
+assert.equal(started({mode:2,programme:85}),0);
 for (const opts of [{id:6},{source:1},{native:false},{view:'main'},{mode:2},{notice:'pin'}]) assert.equal(started(opts),0);
 console.log('PASS only the active live native stream can signal playback readiness');
 healthy.session.stalledAt=performance.now()-2500;
@@ -206,33 +255,115 @@ assert.equal(stale.state(),'main');
 assert.deepEqual(stale.counts(),[0,1,0]);
 console.log('PASS menu network error, unrelated prompts, voluntary exit, frame reset, gap repair and stale notice');
 
-// Test the real portal hook with an arbitrary HD station. No channel names or
-// service IDs are used by the fallback setting.
-const configure = new Function(...args, 'allowNative', 'nativeHd','uhd','allowHttp',helper+script('ConfigureLive'));
-function liveRoute({allow=true,vlc=true,progress=0,source='http://media.example.test/live.m3u8?signed=1'}={}) {
+const configure = new Function(...args, 'allowNative',helper+script('ConfigureLive'));
+function liveRoute({vlc=true,source='https://media.example.test/live.m3u8?signed=1'}={}) {
     const urls=[];
     const device={hls:{config:{}},play(url){urls.push(url)}};
     const app={device,player:{isActive:()=>false,getMode:()=>1,MODE_LIVETV:1}};
     const display={getCurrentScreenName:()=>'player',getCurrentPopupScreenName:()=>''};
-    const screen={getChannel:()=>({id:789}),resetCategory:()=>true,playChannel(){device.play(source)}};
+    const screen={getChannel:()=>({id:65}),resetCategory:()=>true,playChannel(){device.play(source)}};
     const win={};
-    const context=[app,display,screen,win,{baseURI:'https://portal.example.test'},789,setTimeout];
-    configure(...context,vlc,false,false,allow);
+    const context=[app,display,screen,win,{baseURI:'https://portal.example.test'},65,setTimeout];
+    configure(...context,vlc);
     device.play(source);
-    const session=win[Symbol.for('SignalTV.live')];
-    assert.equal(session.native,false);
-    assert.equal(urls[0],source.replace(/^http:/,'https:'));
-    session.lastFrames=progress;
-    assert.equal(retune(...context),true);
-    return {native:session.native, pending:session.pending, urls};
+    return {session:win[Symbol.for('SignalTV.live')],urls,context};
 }
-assert.ok(liveRoute().native);
-assert.equal(liveRoute().pending,'http://media.example.test/live.m3u8?signed=1');
-for(const args of [{allow:false},{vlc:false},{progress:20},{source:'https://media.example.test/live.m3u8'},
-                   {source:'http://media.example.test/live.ts'},{source:'http://media.example.test:8080/live.m3u8'}]){
-    const flow=liveRoute(args);
-    assert.equal(flow.native,false);
-    assert.equal(flow.pending,null);
+{
+    const flow=liveRoute();
+    const [app,display,screen]=flow.context;
+    const archiveUrl='https://media.example.test/recording.m3u8';
+    app.player.MODE_TVARCHIVE=2;
+    flow.session.programme=81;
+    flow.session.pending=null;
+    screen.getProgram=()=>({id:81});
+    app.device.play(archiveUrl);
+    assert.equal(flow.session.pending,null);
+    app.player.getMode=()=>2;
+    screen.getProgram=()=>({id:82});
+    app.device.play(archiveUrl);
+    assert.equal(flow.session.pending,null);
+    screen.getProgram=()=>({id:81});
+    screen.getChannel=()=>({id:64});
+    app.device.play(archiveUrl);
+    assert.equal(flow.session.pending,null);
+    screen.getChannel=()=>({id:65});
+    app.device.play(archiveUrl);
+    assert.equal(flow.session.pending,archiveUrl);
+    assert.equal(flow.urls.length,3);
+    console.log('PASS independent archive player requires the selected station, mode and programme');
+}
+const hdLive=liveRoute();
+assert.ok(hdLive.session.native);
+assert.equal(hdLive.session.pending,'https://media.example.test/live.m3u8?signed=1');
+assert.equal(hdLive.urls.length,0);
+assert.ok(retune(...hdLive.context,true));
+assert.equal(hdLive.session.native,false);
+assert.equal(hdLive.session.pending,null);
+assert.deepEqual(hdLive.urls,['https://media.example.test/live.m3u8?signed=1']);
+assert.ok(retune(...hdLive.context,false));
+assert.equal(hdLive.session.native,false);
+for(const options of [{vlc:false},{vlc:false,source:'http://media.example.test/live.m3u8'},
+                   {source:'http://media.example.test/live.ts'}]){
+    const flow=liveRoute(options);
+    assert.equal(flow.session.native,false);
+    assert.equal(flow.session.pending,null);
+    assert.equal(flow.urls.length,1);
     assert.ok(flow.urls.every(url=>url.startsWith('https:')));
 }
-console.log('PASS browser live channels start on HTTPS, use the native retry only when allowed and keep HTTPS-only media secure');
+console.log('PASS live HLS prefers the independent decoder, with secure browser playback on fallback');
+
+{
+    const html = read('Assets/WebPlayback/rewind.html');
+    const script = html.split('<script>')[1].split('</script>')[0];
+    const elements = {};
+    const video = {
+        currentTime:470, duration:4000, paused:false, pause(){this.paused=true},play(){this.paused=false;return Promise.resolve()},
+        buffered:{length:0}
+    };
+    const document = {querySelector:()=>video, getElementById:id=>elements[id]??={},
+        body:{classList:{add(){},remove(){}}}};
+    const win = {}, messages=[];
+    const chrome={webview:{postMessage:m=>messages.push(m)}};
+    const api = new Function('chrome','window','document','setInterval','setTimeout','clearTimeout','Date',
+        script + '\nreturn {jump,limits,paint,seekTo,endPosition,freezeLive,clockAt:d=>h={playingDate:d},programme:item=>slot=item};')(
+            chrome,win,document,()=>{},()=>{},()=>{},{now:()=>5000000});
+    const invoke = code => win.onkeydown({code,preventDefault(){}});
+    assert.equal(api.limits(),null);
+    invoke('ArrowLeft');
+    assert.deepEqual(messages,['rewind']);
+    invoke('Space');
+    assert.equal(messages.pop(),'pause');
+    elements.timeline.onclick();
+    assert.equal(messages.pop(),'timeline');
+    video.readyState=3;
+    api.clockAt(new Date(4112500));
+    assert.equal(api.freezeLive(),4112.5);
+    assert.equal(video.paused,true);
+    video.play();
+    invoke('ArrowRight');
+    assert.equal(video.currentTime,470);
+    api.programme({start:1400,end:6000});
+    api.paint();
+    assert.equal(api.limits().end,3600);
+    api.seekTo(9000);
+    assert.equal(video.currentTime,3600);
+    api.jump(-1500);
+    assert.equal(video.currentTime,2100);
+    api.jump(-2400);
+    assert.equal(video.currentTime,0);
+    video.duration=3200;
+    api.seekTo(3300);
+    assert.equal(video.currentTime,3200);
+    api.programme({start:1400,end:4400});
+    assert.equal(api.limits().end,3000);
+    invoke('Space');
+    assert.equal(video.paused,true);
+    invoke('End');
+    assert.equal(messages.pop(),'live');
+    assert.equal(api.endPosition(),null);
+    video.ended=true;
+    video.onended();
+    assert.equal(messages.pop(),'ended');
+    assert.equal(api.endPosition(),3200);
+    console.log('PASS server rewind, EPG bounds, recording limits, pause, live return and recording end');
+}

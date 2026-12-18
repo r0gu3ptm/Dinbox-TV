@@ -25,6 +25,7 @@
              Link="Player\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(StageDir)\LibVLC-LGPL-2.1.txt;$(StageDir)\VideoLAN.txt;$(StageDir)\VLC-GPL-2.txt;$(SdkDir)\LICENSE.txt;$(SdkDir)\NOTICE.txt"
              Link="Licenses\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\WebPlayback\*.txt" Link="Licenses\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(CoreDir)\LICENSE.TXT;$(CoreDir)\THIRD-PARTY-NOTICES.TXT" Link="Licenses\NetCore\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(DesktopDir)\LICENSE" Link="Licenses\WindowsDesktop\LICENSE" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

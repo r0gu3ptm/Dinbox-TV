@@ -18,6 +18,13 @@ internal sealed class LiveRecovery(long started)
     internal bool KeepNativeDecoder(long now, int state, bool advancing) =>
         state == 4 || (state == 3 && (advancing || (hasPlayed && now - lastProgress < 6000)));
 
+    internal void DelayForPrompt(long duration)
+    {
+        lastProgress += duration;
+        retryAt += duration;
+        if (deadline > 0) deadline += duration;
+    }
+
     internal bool Sample(long now, bool advanced, bool paused, bool failed, bool refreshing = false)
     {
         if ((paused || advanced) && !failed)
