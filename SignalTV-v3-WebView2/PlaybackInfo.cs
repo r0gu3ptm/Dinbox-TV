@@ -8,6 +8,7 @@ internal sealed record PlaybackInfo(string Player = "", string Transport = "", u
 internal sealed partial class DinboxPortal
 {
     internal PlaybackInfo CurrentInfo { get; private set; } = new();
+    internal string ArchiveRecoveryStatus => nativeVideo?.LiveRelay?.RecoveryStatus ?? "Standard reconnect";
     internal bool PlaylistMissing { get; private set; }
     internal int Reconnects { get; private set; }
     internal string AuthStatus { get; private set; } = "Active";

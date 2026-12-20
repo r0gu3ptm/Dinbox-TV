@@ -137,6 +137,7 @@ public partial class MainWindow
                 speed.Serial == 0 ? "Auto waiting for segment measurements" : "Auto monitoring connection";
         if (watchingProgramme != null) note = "Dinbox archive · " + watchingProgramme.TimeRange;
         StatsNote.Text = "Authorization · " + dinbox.AuthStatus +
+            (watchingProgramme == null && info.Player == "VLC" ? "\nRecovery · " + dinbox.ArchiveRecoveryStatus : "") +
             (dinbox.RewindSeconds is double seconds ? $"\nFrom programme start · {TimeSpan.FromSeconds(seconds):h\\:mm\\:ss}" : "") +
             (note.Length == 0 ? "" : "\n" + note) +
             (speed.Serial > 0 ? "\nRates from the latest segment" : "");

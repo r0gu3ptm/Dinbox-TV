@@ -724,10 +724,29 @@ finally { profile.Delete(recursive: true); }
     var live = LiveManifest.Parse(basis, Playlist(4,false))!;
     var dvr = Playlist(0,true);
     var recorded = LiveManifest.Parse(basis,dvr,true)!;
+    string longProgramme = "#EXTM3U\n" + string.Concat(Enumerable.Repeat("#EXTINF:6,\n"+new string('x',48)+".ts\n",5200));
+    Check(LiveManifest.Parse(basis,longProgramme,true)?.Pieces.Length==5200 &&
+        LiveManifest.Parse(basis,longProgramme)==null,"handle long music recordings without expanding live playlist limits");
+    Check(LiveManifest.Parse(basis,longProgramme+new string('x',LiveManifest.ArchiveLimit),true)==null,
+        "bound the maximum archive manifest size");
     Check(LiveManifest.Parse(basis,dvr) == null && recorded.Pieces.Length == 14, "DVR end markers remain excluded from live feeds");
     Check(LiveManifest.Parse(basis,dvr.Replace("1.ts","https://elsewhere.test/1.ts"),true) == null &&
         LiveManifest.Parse(basis,dvr.Replace("#EXTM3U","#EXTM3U\n#EXT-X-KEY:METHOD=AES-128"),true) == null, "DVR playlist restrictions");
-    Check(ArchiveBridge.Overlap(live,recorded)==7 && ArchiveBridge.Overlap(live,LiveManifest.Parse(basis,Playlist(9,true),true)!)==-1,
+    Channel ordinary = new("99","Another station","TV","A","#fff",[],"234");
+    Check(ArchiveBridge.Eligible(ordinary,true,false), "allow a station without a special name");
+    Check(!ArchiveBridge.Eligible(ordinary with {ParentalControl=true},true,false)
+        && !ArchiveBridge.Eligible(ordinary,true,true) && !ArchiveBridge.Eligible(ordinary,false,false)
+        && !ArchiveBridge.Eligible(ordinary with {ServiceId=null}, true,false),
+        "exclude protected, replay, browser and untunable stations");
+    Check(ArchiveBridge.Candidate(live) && !ArchiveBridge.Candidate(LiveManifest.Parse(
+        new Uri("http://live.example.test/live.m3u8"),Playlist(4,false))!),
+        "never prefer an insecure live playlist for archive recovery");
+    Check(!ArchiveBridge.Candidate(LiveManifest.Parse(basis,Playlist(4,false).Replace("EXTINF:6","EXTINF:5"))!) &&
+        !ArchiveBridge.Candidate(LiveManifest.Parse(basis,Playlist(4,false).Replace("#EXTINF:6","#EXT-X-DISCONTINUITY\n#EXTINF:6"))!) &&
+        !ArchiveBridge.Candidate(LiveManifest.Parse(basis,Playlist(4,false).Replace("PROGRAM-DATE-TIME","MISSING-DATE"))!) &&
+        !ArchiveBridge.Candidate(LiveManifest.Parse(basis,Playlist(4,false).Replace("MEDIA-SEQUENCE","MISSING-SEQUENCE"))!),
+        "exclude discontinuous feeds, incompatible cadence and missing timing information");
+    Check(ArchiveBridge.Candidates(live,recorded).First()==7 && !ArchiveBridge.Candidates(live,LiveManifest.Parse(basis,Playlist(13,true),true)!).Any(),
         "locate DVR overlap by UTC across distinct sequence spaces");
     var splice = ArchiveBridge.Append(live,recorded.Pieces.Skip(8).Take(3));
     var more = ArchiveBridge.Append(splice,recorded.Pieces.Skip(11).Take(3));
@@ -749,8 +768,9 @@ finally { profile.Delete(recursive: true); }
         "reject even one changed media byte or a truncated segment");
 }
 
+foreach (double drift in new[] { 2.836, 4.757, -5.2, 9.1 })
 {
-    var upstream = new ArchiveOrigin();
+    var upstream = new ArchiveOrigin(drift);
     using var client = new HttpClient(upstream);
     using var viewer = new HttpClient(new HttpClientHandler { UseProxy=false }) { Timeout=TimeSpan.FromSeconds(5) };
     using var relay = await LocalHls.OpenAsync(new Uri("https://live.example.test/old.m3u8"),default,client:client)
@@ -804,7 +824,7 @@ sealed class ArchiveClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddSeconds(34+Seconds);
 }
 
-sealed class ArchiveOrigin : HttpMessageHandler
+sealed class ArchiveOrigin(double drift) : HttpMessageHandler
 {
     internal int Last=3, Returns;
     internal bool Interrupted;
@@ -825,7 +845,7 @@ sealed class ArchiveOrigin : HttpMessageHandler
         if (uri.AbsolutePath=="/old.m3u8" && Interrupted || uri.AbsolutePath=="/new.m3u8" && ++Returns==1)
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.PaymentRequired));
         int first=dvr?0:Last-3;
-        var date=DateTimeOffset.UnixEpoch.AddSeconds(6*first+(dvr?2.836:0));
+        var date=DateTimeOffset.UnixEpoch.AddSeconds(6*first+(dvr?drift:0));
         var list=$"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-PROGRAM-DATE-TIME:{date:O}\n"+
             string.Concat(Enumerable.Range(first,Last-first+1).Select(i=>$"#EXTINF:6,\n{i}.ts\n"))+
             (dvr?"#EXT-X-ENDLIST\n":"");

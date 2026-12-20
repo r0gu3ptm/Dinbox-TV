@@ -97,9 +97,13 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
         return child;
     }
 
+    // Some music programmes have several hours of six-second archive entries.
+    // Bound the recording separately. Live refreshes retain the smaller limit.
+    internal const int LiveLimit = 256 * 1024, ArchiveLimit = 4 * 1024 * 1024;
     internal static LiveManifest? Parse(Uri origin, string text, bool recording = false)
     {
-        if (!Eligible(origin) || text.Length > 256 * 1024) return null;
+        if (!Eligible(origin) || text.Length > (recording ? ArchiveLimit : LiveLimit) ||
+            recording && text.AsSpan().Count('\n') > 65536) return null;
         var lines = text.TrimStart('\uFEFF').Split('\n', StringSplitOptions.TrimEntries);
         if (lines[0] != "#EXTM3U") return null;
         List<Piece> pieces = [];
@@ -122,7 +126,7 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
             }
             else
             {
-                if (seconds == 0 || pieces.Count >= (recording ? 2048 : 64) || !Uri.TryCreate(origin, s, out var url) ||
+                if (seconds == 0 || pieces.Count >= (recording ? 14402 : 64) || !Uri.TryCreate(origin, s, out var url) ||
                     !Eligible(url) || origin.Scheme != url.Scheme || origin.IdnHost != url.IdnHost ||
                     !url.AbsolutePath.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)) return null;
                 pieces.Add(new(url, seconds, line));

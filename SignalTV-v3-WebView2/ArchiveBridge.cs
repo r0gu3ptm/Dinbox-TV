@@ -4,22 +4,34 @@ using System.Net.Http;
 
 namespace SignalTV;
 
-// The two Digi 24 HD muxers use different PTS origins and independent HLS
+// Live and archive muxers can use different PTS origins and independent HLS
 // sequence numbers. Locate a candidate by UTC, then verify the actual video
 // before assigning consecutive local sequence numbers to the missing pieces.
 internal static class ArchiveBridge
 {
+    internal static bool Eligible(Channel channel, bool native, bool recording) =>
+        native && !recording && !channel.ParentalControl &&
+        int.TryParse(channel.ServiceId, out int id) && id > 0;
+
+    internal static bool Candidate(LiveManifest live) =>
+        live.Pieces.Length >= 2 && live.Sequence() is long sequence && sequence <= long.MaxValue - 128 &&
+        live.FirstUtc() != null && Plain(live);
+
     internal static bool Plain(LiveManifest m) =>
         m.Pieces.All(p => p.Duration == 6 && p.Url.Scheme == "https") &&
         !m.Lines.Any(l => l.StartsWith("#EXT-X-DISCONTINUITY", StringComparison.Ordinal));
 
-    internal static int Overlap(LiveManifest from, LiveManifest to)
+    // UTC is only a hint. The two feeds can be offset by more than one
+    // segment. Check a bounded neighbourhood and require a full byte match.
+    internal static IEnumerable<int> Candidates(LiveManifest live, LiveManifest archive)
     {
-        if (!Plain(from) || !Plain(to) || from.FirstUtc() is not double start ||
-            to.FirstUtc() is not double first) return -1;
-        double index = (start + 6 * (from.Pieces.Length - 1) - first) / 6;
+        if (!Candidate(live) || !Plain(archive) || live.FirstUtc() is not double start ||
+            archive.FirstUtc() is not double first) yield break;
+        double index = (start + 6 * (live.Pieces.Length - 1) - first) / 6;
+        if (index < -2.5 || index > archive.Pieces.Length + 1.5) yield break;
         int nearest = (int)Math.Round(index);
-        return nearest >= 0 && nearest < to.Pieces.Length && Math.Abs(nearest-index) < 0.5 ? nearest : -1;
+        foreach (int i in new[] {nearest, nearest-1, nearest+1, nearest-2, nearest+2})
+            if (i >= 0 && i < archive.Pieces.Length) yield return i;
     }
 
     internal static LiveManifest Append(LiveManifest prior, IEnumerable<LiveManifest.Piece> pieces)
@@ -63,7 +75,10 @@ internal sealed partial class LocalHls
     internal TimeProvider BridgeClock { get; set; } = TimeProvider.System;
     private long bridgeStart;
     private double nextLive;
-    private int archiveCount;
+    private int archiveCount, archiveEdge;
+    private volatile string? recoveryState;
+    internal string RecoveryStatus => recoveryState ?? (AllowBridge && Secure && ArchiveBridge.Candidate(latest)
+        ? "Checks on interruption" : "Standard reconnect");
     private bool servingArchive;
     private bool triedBridge;
     private double Elapsed => BridgeClock.GetElapsedTime(bridgeStart).TotalSeconds;
@@ -76,11 +91,12 @@ internal sealed partial class LocalHls
         if (source == null || new LivePlaylist(false).Resolve(source) is not { Scheme: "https" } url ||
             !LiveManifest.Eligible(url)) return null;
         int status = 0;
-        var text = await Load(url, token, s => status = s, network);
+        int limit = live ? LiveManifest.LiveLimit : LiveManifest.ArchiveLimit;
+        var text = await Load(url, token, s => status = s, network, limit);
         if (text != null && LiveManifest.SingleVariant(url, text) is { } child)
         {
             url = child;
-            text = await Load(url, token, s => status = s, network);
+            text = await Load(url, token, s => status = s, network, limit);
         }
         Report?.Invoke($"archive-bridge-link live={live} http={status}");
         if (text == null || LiveManifest.Parse(url, text, !live) is not { } list ||
@@ -88,21 +104,36 @@ internal sealed partial class LocalHls
         return (url, list);
     }
 
-    private async Task<bool> Matches(LiveManifest.Piece other, CancellationToken token)
+    private async Task<byte[]> ComparisonSegment(LiveManifest.Piece other, int expectedLength, CancellationToken token)
+    {
+        using var response = await network.GetAsync(other.Url, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+            throw new HttpRequestException("Overlap segment unavailable.", null, response.StatusCode);
+        if (response.Content.Headers.ContentLength is long length && length != expectedLength) return [];
+        await response.Content.LoadIntoBufferAsync(16*1024*1024, token);
+        return await response.Content.ReadAsByteArrayAsync(token);
+    }
+
+    private async Task<int> FindArchiveEdge(LiveManifest list, CancellationToken token)
     {
         var previous = latest.Pieces[^1];
-        var expected = fetch.Request(previous.Url, previous);
-        if (expected == null) return false;
-        var data = await expected.WaitAsync(token);
-        using var response = await network.GetAsync(other.Url, HttpCompletionOption.ResponseHeadersRead, token);
-        if (response.StatusCode != System.Net.HttpStatusCode.OK) return false;
-        await response.Content.LoadIntoBufferAsync(16*1024*1024, token);
-        var candidate = await response.Content.ReadAsByteArrayAsync(token);
-        if (previous.Alignment == null)
+        if (previous.Alignment != null || fetch.Request(previous.Url,previous) is not { } pending) return -1;
+        var data = await pending.WaitAsync(token);
+        foreach (int n in ArchiveBridge.Candidates(latest, list))
         {
+            var candidate = await ComparisonSegment(list.Pieces[n], data.Length, token);
             alignment = TransportClock.Learn(data, candidate);
-            return alignment != null;
+            if (alignment != null) return n;
         }
+        return -1;
+    }
+
+    private async Task<bool> MatchesLive(LiveManifest.Piece other, CancellationToken token)
+    {
+        var previous = latest.Pieces[^1];
+        if (previous.Alignment == null || fetch.Request(previous.Url,previous) is not { } pending) return false;
+        var data = await pending.WaitAsync(token);
+        var candidate = await ComparisonSegment(other, data.Length, token);
         return previous.Alignment.Convert(data) is { } converted && candidate.AsSpan().SequenceEqual(converted);
     }
 
@@ -118,12 +149,14 @@ internal sealed partial class LocalHls
                 Bridging = true;
                 archiveCount = 0;
                 alignment = null;
+                recoveryState = "Checking recording…";
                 Report?.Invoke("archive-bridge-start http=402");
                 var archive = await Link(false, token);
                 if (archive == null) return Abandon("no-recording");
                 var list = archive.Value.List;
-                int n = ArchiveBridge.Overlap(latest, list);
-                if (n < 0 || !await Matches(list.Pieces[n], token)) return Abandon("archive-mismatch");
+                int n = await FindArchiveEdge(list, token);
+                if (n < 0) return Abandon("archive-mismatch");
+                archiveEdge = n;
                 recording = archive.Value.Url;
                 recordingStart = list.FirstUtc()!.Value;
                 Report?.Invoke("archive-bridge-match edge=archive");
@@ -143,10 +176,11 @@ internal sealed partial class LocalHls
                     {
                         int n = (int)(end - seq)!.Value;
                         if (Math.Abs(list.FirstUtc()!.Value + 6*n - latest.FirstUtc()!.Value -
-                            6*(latest.Pieces.Length-1)) < 0.1 && await Matches(list.Pieces[n],token))
+                            6*(latest.Pieces.Length-1)) < 0.1 && await MatchesLive(list.Pieces[n],token))
                         {
                             origin = live.Value.Url;
                             playlistStatus = 200;
+                            recoveryState = $"Live restored · {archiveCount*6}s covered";
                             Bridging = false;
                             recording = null;
                             Report?.Invoke($"archive-bridge-return matched=true segments={archiveCount} seconds={archiveCount*6}");
@@ -156,10 +190,12 @@ internal sealed partial class LocalHls
                     Report?.Invoke("archive-bridge-wait reason=live-overlap");
                 }
             }
-            var text = await Load(recording!,token,null,network);
+            var text = await Load(recording!,token,null,network,LiveManifest.ArchiveLimit);
             if (text == null || LiveManifest.Parse(recording!,text,true) is not { } more ||
                 more.FirstUtc() != recordingStart || !ArchiveBridge.Plain(more)) return Abandon("archive-unavailable");
-            var offset = (int)Math.Round((latest.FirstUtc()!.Value + 6*(latest.Pieces.Length-1) - recordingStart)/6);
+            // Keep the verified index, even when the two programme clocks
+            // disagree. Re-rounding the timestamp can skip or repeat a piece.
+            var offset = archiveEdge + archiveCount;
             if (offset < 0 || offset >= more.Pieces.Length) return Abandon("archive-window");
             return Extend(more,offset);
         }
@@ -179,6 +215,7 @@ internal sealed partial class LocalHls
         var next = ArchiveBridge.Append(latest,list.Pieces.Skip(index+1).Take(count)
             .Select(p => p with { Alignment = alignment }));
         archiveCount += count;
+        recoveryState = $"Using archive · {archiveCount*6}s";
         Report?.Invoke($"archive-bridge-append count={count} total={archiveCount}");
         return Rewrite(next);
     }
@@ -187,6 +224,7 @@ internal sealed partial class LocalHls
     {
         Bridging = false;
         recording = null;
+        recoveryState = "Standard reconnect";
         Report?.Invoke("archive-bridge-failed reason=" + reason);
         return null;
     }

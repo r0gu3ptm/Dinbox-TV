@@ -350,6 +350,7 @@ internal sealed partial class DinboxPortal
         recovery = new LiveRecovery(Environment.TickCount64);
         _ = WatchLiveAsync(recovery, allowNative ? new LivePlaylist(allowHttp) : null,
             !allowNative && channel.Name == "E! HD",
+            ArchiveBridge.Eligible(channel, allowNative, programme != null),
             programme == null && !channel.ParentalControl &&
             channel.Name.Trim().Equals("Digi 24 HD", StringComparison.OrdinalIgnoreCase));
     }
@@ -438,7 +439,7 @@ internal sealed partial class DinboxPortal
             Health.Write($"stream-renewal-result result={result} decoder=kept timeMs={previousPosition}");
     }
 
-    private async Task WatchLiveAsync(LiveRecovery watch, LivePlaylist? playlist, bool missingNativeHd, bool renewLive)
+    private async Task WatchLiveAsync(LiveRecovery watch, LivePlaylist? playlist, bool missingNativeHd, bool allowRecovery, bool renewLive)
     {
         try
         {
@@ -453,7 +454,7 @@ internal sealed partial class DinboxPortal
             await Task.Delay(350);
             while (!closed && recovery == watch && inPlayer)
             {
-                if (renewLive && confirmed && nativeVideo?.LiveRelay is { Secure:true } activeRelay)
+                if (allowRecovery && confirmed && nativeVideo?.LiveRelay is { Secure:true } activeRelay)
                 {
                     activeRelay.Report ??= Health.Write;
                     activeRelay.AllowBridge = !RefreshingWithVideo && !LivePaused && !awaitingSource &&

@@ -8,11 +8,17 @@ Close older copies before upgrading. Both Windows editions share the profile und
 
 The app uses [Windows DPAPI for the current user](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dataprotectionscope). Keep using the same Windows account. Processes running as that account may also be able to read the settings. This covers app settings only. WebView2 manages its own browser data. Playback diagnostics remain readable and can contain viewing times and channel numbers.
 
-## Digi 24 HD archive recovery
+## Automatic archive recovery in 1.1.8
 
-When a confirmed Digi 24 HD live playlist returns HTTP 402 over adaptive HTTPS, the player asks the signed-in portal for the current subscribed recording. It finds an overlapping six-second segment by broadcast time and verifies the whole segment after aligning the MPEG-TS clocks and continuity counters. It then feeds the following recorded segments to the existing VLC player. After 36 seconds it requests fresh live playback and checks the overlap again before switching back. It can use the recording for up to 90 seconds.
+The app evaluates each live channel when its playlist returns HTTP 402. There is no saved list of compatible stations. Leave adaptive downloading enabled and use HTTPS with the VLC player. The playback statistics (Ctrl+I) show the current recovery state. “Checks on interruption” means the live format qualifies for a check. The app requests the recording only when needed.
 
-This requires a growing, accessible recording that overlaps both ends of the interruption. If the programme changes, the archive is unavailable or the segments do not match, ordinary recovery may still leave a gap. Playback diagnostics include the source changes and segment counts. Other channels and manual archive playback are unchanged.
+The portal must offer a current, subscribed recording on the same channel. The player searches the nearest timestamp and up to two segments on either side. It requires an exact match of the video and audio transport data after correcting the clocks and counters. A different SD feed, a playlist with separate audio, an unavailable recording or an insecure connection cannot be used for this transition. Protected stations remain on the portal player. Ordinary reconnect is still available.
+
+## How the handoff works
+
+When a confirmed live playlist returns HTTP 402 over adaptive HTTPS, the player asks the signed-in portal for the current subscribed recording. It finds an overlapping six-second segment by broadcast time and verifies the whole segment after aligning the MPEG-TS clocks and continuity counters. It then feeds the following recorded segments to the existing VLC player. After 36 seconds it requests fresh live playback and checks the overlap again before switching back. It can use the recording for up to 90 seconds.
+
+This requires a growing, accessible recording that overlaps both ends of the interruption. If the programme changes, the archive is unavailable or the segments do not match, ordinary recovery may still leave a gap. Playback diagnostics include the source changes and segment counts. Manual archive playback is unchanged.
 
 ## Digi 24 HD stream renewal
 

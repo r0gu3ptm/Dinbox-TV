@@ -87,12 +87,13 @@ internal sealed partial class LocalHls : IDisposable
             or SocketException or InvalidDataException) { return null; }
     }
 
-    private static async Task<string?> Load(Uri url, CancellationToken token, Action<int>? report, HttpClient client)
+    private static async Task<string?> Load(Uri url, CancellationToken token, Action<int>? report, HttpClient client,
+        int limit = LiveManifest.LiveLimit)
     {
         using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         report?.Invoke((int)resp.StatusCode);
-        if (resp.StatusCode != HttpStatusCode.OK || resp.Content.Headers.ContentLength > 262144) return null;
-        await resp.Content.LoadIntoBufferAsync(262144, token);
+        if (resp.StatusCode != HttpStatusCode.OK || resp.Content.Headers.ContentLength > limit) return null;
+        await resp.Content.LoadIntoBufferAsync(limit, token);
         return Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync(token));
     }
 
@@ -188,7 +189,7 @@ internal sealed partial class LocalHls : IDisposable
                         text?.Contains("#EXT-X-ENDLIST", StringComparison.Ordinal) == true ? "ended" : "invalid";
                     playlistErrors++;
                     if (playlistStatus == 402 && AllowBridge && (!triedBridge || Elapsed >= 120) && Secure &&
-                        latest.Sequence() != null && latest.FirstUtc() != null && ArchiveBridge.Plain(latest))
+                        ArchiveBridge.Candidate(latest))
                         return await Bridge(token);
                     if (playlistStatus is not (408 or 500 or 502 or 503 or 504)) return null;
                 }

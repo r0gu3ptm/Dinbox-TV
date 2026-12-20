@@ -2,9 +2,11 @@
 
 An independent Windows x64 client for Dinbox subscribers. Sign in through the Dinbox portal to browse your channel guide, watch live TV and replay available programmes. Channel access, picture quality and archive availability depend on your subscription and the provider.
 
-## Dinbox TV 1.1.7 for Windows x64
+## Dinbox TV 1.1.8 for Windows x64
 
-[Version 1.1.7](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.7) adds automatic recovery from short Digi 24 HD stream interruptions using the subscribed archive. It also adds GitHub update checks and encrypts local settings for the current Windows user.
+[Version 1.1.8](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.8) extends automatic archive recovery to all compatible live channels. If the live playlist returns HTTP 402, Dinbox TV checks the current recording for matching video and audio. When they match, VLC can keep playing from the archive until the live feed returns.
+
+Leave adaptive downloading enabled and use HTTPS. Press **Ctrl+I** during playback to see the recovery status. If a matching recording is unavailable, the player reconnects normally and a gap is possible.
 
 **Upgrading** — Close older copies first. The first launch converts existing settings automatically. Use 1.1.7 or later for both editions after migration. Older versions cannot read the encrypted device ID or preferences.
 
