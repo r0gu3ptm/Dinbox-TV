@@ -27,6 +27,7 @@
 !/SignalTV-v3-WebView2/Assets/WebPlayback/
 /SignalTV-v3-WebView2-Tests/*
 !/SignalTV-v3-WebView2-Tests/Checks.csproj
+!/SignalTV-v3-WebView2-Tests/UpdateHelper.Tests.ps1
 !/SignalTV-v3-WebView2-Tests/Program.cs
 !/SignalTV-v3-WebView2-Tests/identity.cjs
 !/SignalTV-v3-WebView2-Tests/archive.cjs

@@ -28,6 +28,8 @@ The player only switches when the new playlist matches the current service host,
 
 ## Updates
 
+Starting with 1.1.9, the standalone updater retries temporary Windows file locks after the app closes. It verifies the download again before each replacement attempt. If setup fails, check `%LOCALAPPDATA%\SignalTV\Updates\update-health.log` for the time, retry count and Windows error code. If an older standalone build cannot replace itself, close it, download the new EXE and use that file going forward. Keep the same Windows account to retain your profile.
+
 The packaged app checks [Dinbox TV releases](https://github.com/r0gu3ptm/Dinbox-TV/releases) at startup and every six hours while open. **Check for updates** on the welcome screen or TV guide checks immediately, even after skipping or postponing a release. During playback a small **Update** button appears in the windowed player controls. The app will keep playing until you choose to update and the download is verified.
 
 - **Update now** downloads the matching edition and restarts Dinbox TV. The standalone edition needs a writable folder and enough space for a second copy. The installer downloads its runtime components during setup.

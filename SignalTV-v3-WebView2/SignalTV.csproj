@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DinboxTV</AssemblyName>
-    <Version>1.1.8</Version>
+    <Version>1.1.9</Version>
     <RootNamespace>SignalTV</RootNamespace>
     <Product>Dinbox TV</Product>
     <AssemblyTitle>Dinbox TV</AssemblyTitle>

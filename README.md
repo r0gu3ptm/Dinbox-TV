@@ -2,7 +2,13 @@
 
 An independent Windows x64 client for Dinbox subscribers. Sign in through the Dinbox portal to browse your channel guide, watch live TV and replay available programmes. Channel access, picture quality and archive availability depend on your subscription and the provider.
 
-## Dinbox TV 1.1.8 for Windows x64
+## Dinbox TV 1.1.9 for Windows x64
+
+[Version 1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) fixes a standalone update failure caused by temporary Windows file locks. The updater waits and retries, verifying the download again before each attempt.
+
+**Updating from an older standalone version** — If the old app reopens after an update attempt, close it and download the [1.1.9 standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.9/DinboxTV.exe). Use the new file going forward. Your local settings and favourites stay with your Windows account.
+
+## Live TV and archive recovery
 
 [Version 1.1.8](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.8) extends automatic archive recovery to all compatible live channels. If the live playlist returns HTTP 402, Dinbox TV checks the current recording for matching video and audio. When they match, VLC can keep playing from the archive until the live feed returns.
 
@@ -55,6 +61,7 @@ Run from the repository root with the .NET SDK and Node.js installed.
 dotnet run --project .\SignalTV-v3-WebView2-Tests\Checks.csproj -c Release -- --script identity-test.js
 node .\SignalTV-v3-WebView2-Tests\identity.cjs identity-test.js
 node .\SignalTV-v3-WebView2-Tests\archive.cjs
+.\SignalTV-v3-WebView2-Tests\UpdateHelper.Tests.ps1
 ```
 
 ## Credits
