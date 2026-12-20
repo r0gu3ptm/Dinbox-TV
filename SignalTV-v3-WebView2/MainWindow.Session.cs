@@ -21,6 +21,7 @@ public partial class MainWindow
     {
         if (next != View.Player) CloseLiveTools();
         view = next;
+        RefreshUpdatePanel();
         bool guide = next == View.Guide;
         bool interactive = next is View.Portal or View.SignIn;
         Welcome.Visibility = next is View.Welcome or View.Connecting ? Visibility.Visible : Visibility.Collapsed;

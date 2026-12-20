@@ -2,6 +2,40 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
+## Local settings in 1.1.7
+
+Close older copies before upgrading. Both Windows editions share the profile under `%LOCALAPPDATA%\SignalTV`. The first normal launch automatically encrypts existing settings, including the device ID, viewing preferences, playback options, legacy choices and update preferences. The app verifies the encrypted data before replacing each file. An interrupted conversion can resume at the next launch. Older builds cannot read the new format. Upgrade all copies that use the same profile.
+
+The app uses [Windows DPAPI for the current user](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dataprotectionscope). Keep using the same Windows account. Processes running as that account may also be able to read the settings. This covers app settings only. WebView2 manages its own browser data. Playback diagnostics remain readable and can contain viewing times and channel numbers.
+
+## Digi 24 HD archive recovery
+
+When a confirmed Digi 24 HD live playlist returns HTTP 402 over adaptive HTTPS, the player asks the signed-in portal for the current subscribed recording. It finds an overlapping six-second segment by broadcast time and verifies the whole segment after aligning the MPEG-TS clocks and continuity counters. It then feeds the following recorded segments to the existing VLC player. After 36 seconds it requests fresh live playback and checks the overlap again before switching back. It can use the recording for up to 90 seconds.
+
+This requires a growing, accessible recording that overlaps both ends of the interruption. If the programme changes, the archive is unavailable or the segments do not match, ordinary recovery may still leave a gap. Playback diagnostics include the source changes and segment counts. Other channels and manual archive playback are unchanged.
+
+## Digi 24 HD stream renewal
+
+For live Digi 24 HD in VLC with adaptive downloading over HTTPS, the app now requests an updated stream link shortly after each successful background authorization refresh. If no link arrives, it allows one retry after 15 seconds on the same channel. A subsequent authorization refresh gives the player another opportunity. Paused live TV, archive playback, protected channels and other channels retain their previous behavior.
+
+The player only switches when the new playlist matches the current service host, media path, sequence numbers, programme timestamps and overlapping segments. Check the local playback diagnostics for `stream-renewal-result result=switched` and increasing `playlistSwitches`. A portal authorization refresh or a new source notification alone does not confirm that the playlist changed. Look for `decoder-open`, `buffering` or `decoder-retry` to distinguish a playback restart from a background switch.
+
+## Updates
+
+The packaged app checks [Dinbox TV releases](https://github.com/r0gu3ptm/Dinbox-TV/releases) at startup and every six hours while open. **Check for updates** on the welcome screen or TV guide checks immediately, even after skipping or postponing a release. During playback a small **Update** button appears in the windowed player controls. The app will keep playing until you choose to update and the download is verified.
+
+- **Update now** downloads the matching edition and restarts Dinbox TV. The standalone edition needs a writable folder and enough space for a second copy. The installer downloads its runtime components during setup.
+- **Remind me later** postpones automatic notifications for 24 hours. The next scheduled check after that can show the offer again.
+- **Skip this version** silences automatic notifications through that version. A newer stable release is eligible immediately on the next check.
+
+Choices are stored separately for each edition under the current user's local SignalTV profile. The update check sends no Dinbox credentials or viewing details. A public request to GitHub identifies the app version. Failed automatic checks leave playback alone. Use the manual check to see an error.
+
+### Release packaging
+
+Use a stable GitHub release tagged `vMAJOR.MINOR.PATCH` with `DinboxTV.exe`, `DinboxTV-OnlineSetup.exe` and `SHA256SUMS.txt` containing a SHA-256 hex digest and filename per line. Set the project and installer versions together. Preview builds accept a matching stable version or a newer stable release. Drafts and prereleases are ignored. Versions before 1.1.5 Preview need a manual upgrade to gain this feature.
+
+The updater checks the downloaded bytes against the release checksums and the GitHub asset digest when available. These checks depend on the integrity of the repository and release account. The executables are unsigned. The standalone helper runs a bundle check before asking the old process to exit and retains the previous executable until the replacement starts. Installed copies use Inno Setup's normal file installation and rollback. Both preserve the user profile.
+
 ## Live timeline and pause in 1.1.3
 
 Select **Rewind** from the player header or at the top of full screen. Click the timeline or drag its handle. The labels show the broadcast time and distance behind live. Select **Play from here** or press Enter with the slider focused. Arrow keys adjust by a second and Page Up or Page Down by 30 seconds. The **Start** and quick jump buttons play immediately. The right edge stops at the aired portion of the programme.
@@ -78,7 +112,7 @@ Choose **Add favourite** for a subscribed channel in the guide. The saved list a
 
 **Resume live TV** is enabled by default. After Dinbox TV confirms that video is playing, it remembers the station. On the next launch it connects to Dinbox, waits for the subscribed list and opens that station live. A recording also saves its channel and opens the live broadcast next time. Turn off **Resume live TV** in the guide to start without tuning. Complete any required login or verification in the portal. Missing and PIN-protected stations are excluded from automatic playback.
 
-The app stores subscribed station IDs, the last channel ID and the resume option in `%LOCALAPPDATA%\SignalTV\viewing.json`. These settings are shared by sessions under the same Windows user. The file contains no credentials, video links or programme history. Choices made in previous builds were kept only in memory, so add those favourites once in this version.
+The encrypted file `%LOCALAPPDATA%\SignalTV\viewing.json` stores favourites, the last channel, resume and rewind preferences and audio selections. It contains no credentials or video links.
 
 ## 7-day archive
 
@@ -157,7 +191,7 @@ Both release editions include a private 64-bit LibVLC 3.x player with six second
 
 Open **Playback** in the TV guide, check **Allow HTTP fallback** and choose **Save**. Clear the checkbox and save to turn it off. **Cancel** leaves your setting unchanged. The choice applies to all live channels opened from the guide or full-screen list, including automatic resume. There are no per-channel prompts.
 
-The setting defaults to off and is stored per Windows user in `%LOCALAPPDATA%\SignalTV\http-fallback.setting`. Older per-channel files are left untouched and ignored. A missing or unreadable setting keeps fallback off.
+The setting defaults to off and is stored per Windows user in `%LOCALAPPDATA%\SignalTV\http-fallback.setting`. The app ignores older per-channel choices when deciding whether to allow HTTP. A missing or unreadable setting keeps fallback off.
 
 Every channel selection starts on HTTPS. If playback cannot start in the browser, an eligible live stream can retry through the included 64-bit VLC 3.x player. VLC also tries HTTPS first. Only after a secure startup fails or times out may VLC use a fresh, original HTTP playlist from the same server. This requires an HTTP HLS playlist supplied by Dinbox on a standard port and a DNS hostname. A new host or channel selection starts on HTTPS again. HTTPS-only links are never rewritten to HTTP.
 

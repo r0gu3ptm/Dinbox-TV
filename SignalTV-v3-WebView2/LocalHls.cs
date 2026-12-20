@@ -8,13 +8,20 @@ namespace SignalTV;
 
 // VLC owns HLS playback and timing. It sees only random, tune-local paths.
 // No upstream URL, credentials, query, or request headers come from a caller.
-internal sealed class LocalHls : IDisposable
+internal sealed partial class LocalHls : IDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim manifestLock = new(1);
-    private readonly AdaptiveHls fetch = new(false);
-    private readonly Uri origin;
+    private readonly AdaptiveHls fetch;
+    private readonly HttpClient network;
+    private int playlistErrors, playlistStatus = 200;
+    private string lastFault = "none";
+    private long advancedAt = Environment.TickCount64;
+    private LiveManifest latest;
+    private Uri origin;
+    internal bool Secure => origin.Scheme == "https";
+    private int switches;
     private readonly string root = "/" + Guid.NewGuid().ToString("N") + "/";
     private readonly Dictionary<string, LiveManifest.Piece> routes = new();
     private long nextId;
@@ -36,10 +43,15 @@ internal sealed class LocalHls : IDisposable
     private byte[]? initial;
     internal double? FirstUtc { get; }
     internal Uri Address { get; }
-    internal string Summary => fetch.Summary();
+    internal string Summary => fetch.Summary() +
+        $" playlistHttp={playlistStatus} playlistErrors={playlistErrors} lastPlaylistFault={lastFault}" +
+        $" playlistSwitches={switches} unchangedMs={Environment.TickCount64 - Interlocked.Read(ref advancedAt)}";
 
-    private LocalHls(Uri upstream, LiveManifest first)
+    private LocalHls(Uri upstream, LiveManifest first, HttpClient client)
     {
+        network = client;
+        fetch = new(false, client);
+        latest = first;
         origin = upstream;
         FirstUtc = first.FirstUtc();
         initial = Rewrite(first);
@@ -48,38 +60,82 @@ internal sealed class LocalHls : IDisposable
         _ = Task.Run(Listen);
     }
 
-    internal static async Task<LocalHls?> OpenAsync(Uri url, CancellationToken token, Action<int>? report = null)
+    internal static async Task<LocalHls?> OpenAsync(Uri url, CancellationToken token, Action<int>? report = null,
+        HttpClient? client = null)
     {
+        client ??= AdaptiveHls.Network;
         if (!LiveManifest.Eligible(url)) return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
-            var text = await Load(url, timeout.Token, report).ConfigureAwait(false);
+            var text = await Load(url, timeout.Token, report, client).ConfigureAwait(false);
             if (text == null) return null;
             // Resolve at most one same-origin hop under the original time budget.
-            // Refresh only the child media playlist for the rest of this tune.
+            // Normal VLC polls refresh only the child media playlist.
             if (LiveManifest.SingleVariant(url, text) is { } child)
             {
                 url = child;
-                text = await Load(url, timeout.Token, report).ConfigureAwait(false);
+                text = await Load(url, timeout.Token, report, client).ConfigureAwait(false);
                 if (text == null) return null;
             }
             var first = LiveManifest.Parse(url, text);
             token.ThrowIfCancellationRequested();
-            return first == null ? null : new LocalHls(url, first);
+            return first == null ? null : new LocalHls(url, first, client);
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException
             or SocketException or InvalidDataException) { return null; }
     }
 
-    private static async Task<string?> Load(Uri url, CancellationToken token, Action<int>? report = null)
+    private static async Task<string?> Load(Uri url, CancellationToken token, Action<int>? report, HttpClient client)
     {
-        using var resp = await AdaptiveHls.Network.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         report?.Invoke((int)resp.StatusCode);
         if (resp.StatusCode != HttpStatusCode.OK || resp.Content.Headers.ContentLength > 262144) return null;
         await resp.Content.LoadIntoBufferAsync(262144, token);
         return Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync(token));
+    }
+
+    // Validate outside the VLC polling lock. The portal is the only source of
+    // replacement links. Never copy a query string onto an existing URL.
+    internal async Task<string> RenewAsync(string source)
+    {
+        var previous = origin;
+        if (!Secure || new LivePlaylist(false).Resolve(source) is not { } url ||
+            !LiveManifest.Eligible(url) || url.IdnHost != previous.IdnHost) return "ineligible";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        var token = timeout.Token;
+        int status = 0;
+        try
+        {
+            var text = await Load(url, token, code => status = code, network).ConfigureAwait(false);
+            if (text != null && LiveManifest.SingleVariant(url, text) is { } child)
+            {
+                url = child;
+                text = await Load(url, token, code => status = code, network).ConfigureAwait(false);
+            }
+            if (text == null) return $"unavailable http={status}";
+            if (url.AbsolutePath != previous.AbsolutePath) return "different-path";
+            if (url.AbsoluteUri == previous.AbsoluteUri) return "unchanged";
+            if (LiveManifest.Parse(url, text) is not { } candidate) return "invalid";
+            await manifestLock.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (origin != previous || initial != null) return "superseded";
+                if (!latest.ContinuesWith(candidate)) return "unmatched";
+                // All overlapping URLs are identical. Leave the cached pieces,
+                // VLC's local address and the original archive time anchor intact.
+                origin = url;
+                switches++;
+                return "switched";
+            }
+            finally { manifestLock.Release(); }
+        }
+        catch (OperationCanceledException) { return stop.IsCancellationRequested ? "cancelled" : "timeout"; }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidDataException)
+        { return "transport-error"; }
     }
 
     private byte[] Rewrite(LiveManifest manifest)
@@ -104,6 +160,9 @@ internal sealed class LocalHls : IDisposable
                     served.Remove(path);
                 }
         }
+        if (latest.Pieces[^1].Url != manifest.Pieces[^1].Url)
+            Interlocked.Exchange(ref advancedAt, Environment.TickCount64);
+        latest = manifest;
         fetch.Update(manifest);
         return Encoding.UTF8.GetBytes(string.Join('\n',lines) + "\n");
     }
@@ -114,9 +173,34 @@ internal sealed class LocalHls : IDisposable
         try
         {
             if (initial != null) { var first = initial; initial = null; return first; }
-            var text = await Load(origin, token);
-            var next = text == null ? null : LiveManifest.Parse(origin, text);
-            return next == null ? null : Rewrite(next);
+            if (Bridging) return await Bridge(token);
+            // Retry one transient failure within the existing request deadline.
+            // Do not repeat denied requests or treat an end marker as a live playlist.
+            for (int attempt = 0; ; attempt++)
+            {
+                playlistStatus = 0;
+                try
+                {
+                    var text = await Load(origin, token, code => playlistStatus = code, network);
+                    if (text != null && LiveManifest.Parse(origin, text) is { } next)
+                        return Rewrite(next);
+                    lastFault = playlistStatus != 200 ? $"http-{playlistStatus}" :
+                        text?.Contains("#EXT-X-ENDLIST", StringComparison.Ordinal) == true ? "ended" : "invalid";
+                    playlistErrors++;
+                    if (playlistStatus == 402 && AllowBridge && (!triedBridge || Elapsed >= 120) && Secure &&
+                        latest.Sequence() != null && latest.FirstUtc() != null && ArchiveBridge.Plain(latest))
+                        return await Bridge(token);
+                    if (playlistStatus is not (408 or 500 or 502 or 503 or 504)) return null;
+                }
+                catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException)
+                {
+                    lastFault = error is OperationCanceledException ? "cancelled-or-timeout" : "transport";
+                    playlistErrors++;
+                    if (token.IsCancellationRequested) throw;
+                }
+                if (attempt != 0) return null;
+                await Task.Delay(250, token);
+            }
         }
         finally { manifestLock.Release(); }
     }
@@ -174,6 +258,7 @@ internal sealed class LocalHls : IDisposable
                 lock (routes) routes.TryGetValue(request[1],out piece);
                 if (piece == null || fetch.Request(piece.Url,piece) is not { } pending) return;
                 content = await pending.WaitAsync(token);
+                if (piece.Alignment != null) content = piece.Alignment.Convert(content);
             }
             if (content == null) return;
             string type = playlist ? "application/vnd.apple.mpegurl" : "video/mp2t";
@@ -187,6 +272,11 @@ internal sealed class LocalHls : IDisposable
                     {
                         if (firstDuration == 0) firstDuration = segment.Duration;
                         secondsServed += segment.Duration;
+                        if (servingArchive != (segment.Alignment != null))
+                        {
+                            servingArchive = segment.Alignment != null;
+                            Report?.Invoke($"archive-bridge-delivery archive={servingArchive} servedSeconds={secondsServed:F1}");
+                        }
                     }
             }
         }

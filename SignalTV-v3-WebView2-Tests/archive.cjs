@@ -129,6 +129,14 @@ function bookmark({id=84, depth=1, input=false, first='Continue watching', promp
     const win={[Symbol.for('SignalTV.live')]:session};
     readLive(app,display,screen,win,{});
     if(chosen){
+        // A still-closing bookmark must not consume the pending link, answer
+        // twice, or stall forever if the portal never closes the dialog.
+        session.pending='recording';
+        const closing=readLive(app,display,screen,win,{});
+        assert.equal(closing.prompt,undefined);
+        assert.equal(session.pending,'recording');
+        session.answeredAt-=2100;
+        assert.equal(readLive(app,display,screen,win,{}).prompt,true);
         // Only a dismissed, empty and unstacked bookmark may leave its name behind.
         app.popupScreen.popupMessageElement={textContent:''};
         app.popupScreen.popupHeaderElement={textContent:''};
@@ -291,6 +299,33 @@ function liveRoute({vlc=true,source='https://media.example.test/live.m3u8?signed
     assert.equal(flow.session.pending,archiveUrl);
     assert.equal(flow.urls.length,3);
     console.log('PASS independent archive player requires the selected station, mode and programme');
+}
+{
+    const retryLink = new Function(...args, 'sourceNumber',helper+script('RetryLink'));
+    function waiting(){
+        const flow=liveRoute();
+        Object.assign(flow.session,{pending:null,renewOnly:true,supplied:false});
+        return flow;
+    }
+    const flow=waiting();
+    assert.equal(retryLink(...flow.context,1),true);
+    assert.equal(retryLink(...flow.context,1),false);
+    const response=readLive(...flow.context);
+    assert.ok(response.renewal && response.pending.endsWith('?signed=1'));
+    assert.equal(retryLink(...flow.context,2),false);
+    assert.equal(flow.urls.length,0);
+    for(const changes of [{programme:5},{rejected:true},{renewOnly:false},{native:false},{id:66},{sources:2}]){
+        const test=waiting();
+        Object.assign(test.session,changes);
+        assert.equal(retryLink(...test.context,1),false);
+    }
+    const switched=waiting();
+    switched.context[2].getChannel=()=>({id:76});
+    assert.equal(retryLink(...switched.context,1),false);
+    const blocked=waiting();
+    blocked.context[1].getCurrentPopupScreenName=()=>'pin';
+    assert.equal(retryLink(...blocked.context,1),false);
+    console.log('PASS retry an unanswered live link only for the same authorized player without a prompt');
 }
 const hdLive=liveRoute();
 assert.ok(hdLive.session.native);

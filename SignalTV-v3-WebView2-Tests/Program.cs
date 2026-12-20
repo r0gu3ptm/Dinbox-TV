@@ -4,7 +4,94 @@ static void Check(bool ok, string test) {
     if (!ok) throw new Exception(test);
     Console.WriteLine("PASS " + test);
 }
+{
+    var legacyFolder = Directory.CreateTempSubdirectory("Dinbox.Profile.");
+    try
+    {
+        string FileInProfile(string name) => Path.Combine(legacyFolder.FullName,name);
+        string id = FileInProfile("device.id");
+        const string savedId = "fedcba9876543210";
+        var old = new Dictionary<string,string> {
+            ["device.id"] = savedId,
+            ["viewing.json"] = """{"Favourites":["8","27"],"Audio":{"8":"eng:0"},"LastChannel":"8","WebRewind":true,"ResumeLive":true}""",
+            ["http-fallback.setting"] = "enabled",
+            ["updates-installed.json"] = """{"Skip":"1.2.3"}""",
+            ["updates-standalone.json"] = """{"Skip":"1.3.0"}""",
+            ["device-id.txt"] = new string('a',32),
+            ["prima-4k.choice"] = "allow " + new string('b',64),
+            ["eurosport-4k.choice"] = "allow " + new string('c',64)
+        };
+        foreach (var (name, value) in old) File.WriteAllText(FileInProfile(name),value);
+        File.WriteAllText(FileInProfile("adaptive-off.setting"),"off");
+        File.WriteAllText(FileInProfile("playback-health.log"),"diagnostics");
+        ProtectedSettings.Migrate(legacyFolder.FullName);
+        foreach (var (name,value) in old)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(value);
+            Check(File.ReadAllBytes(FileInProfile(name)).AsSpan().IndexOf(bytes)<0 &&
+                ProtectedSettings.Read(FileInProfile(name)).SequenceEqual(bytes), "encrypted migration of " + name);
+        }
+        var viewer = ViewingPreferences.Load(FileInProfile("viewing.json"));
+        Check(viewer.LastChannel=="8" && viewer.Favourites.SetEquals(["8","27"]) &&
+            viewer.Audio["8"]=="eng:0" && viewer.WebRewind && viewer.ResumeLive, "migrate playback and favourites");
+        Check(!File.Exists(FileInProfile("adaptive-off.setting")) && !DownloadChoice.Read(FileInProfile("adaptive.setting"))
+            && new HttpChoices(legacyFolder.FullName).AllowHttpFallback, "retain explicit playback choices");
+        Check(UpdateChoice.Read(FileInProfile("updates-installed.json")).Skip=="1.2.3" &&
+            UpdateChoice.Read(FileInProfile("updates-standalone.json")).Skip=="1.3.0", "retain both update choices");
+        Check(File.ReadAllText(FileInProfile("playback-health.log"))=="diagnostics" &&
+            !legacyFolder.GetFiles("*.tmp").Any(), "leave diagnostics unchanged and no temporary settings");
+        var ciphertext = File.ReadAllBytes(id);
+        File.Delete(FileInProfile("settings.v1")); // simulate interruption before final marker
+        ProtectedSettings.Migrate(legacyFolder.FullName);
+        ProtectedSettings.Migrate(legacyFolder.FullName);
+        Check(SignalIdentity.GetOrCreateId(legacyFolder.FullName)==savedId && File.ReadAllBytes(id).SequenceEqual(ciphertext),
+            "resume incomplete migration without rotating the device ID or double encryption");
+        var http = new HttpChoices(legacyFolder.FullName);
+        var setting = FileInProfile("http-fallback.setting");
+        var corrupted = File.ReadAllBytes(setting);
+        corrupted[^1] ^= 1;
+        File.WriteAllBytes(setting,corrupted);
+        Check(!http.AllowHttpFallback, "tampered encrypted setting fails closed");
+        File.WriteAllText(setting,"enabled");
+        ProtectedSettings.Migrate(legacyFolder.FullName);
+        Check(!http.AllowHttpFallback, "do not import an unprotected HTTP choice after migration");
+        ProtectedSettings.Write(FileInProfile("adaptive.setting"),"enabled"u8.ToArray());
+        File.Copy(FileInProfile("adaptive.setting"),setting,true);
+        Check(!http.AllowHttpFallback, "encrypted settings are bound to their individual purposes");
+        ciphertext[^1] ^= 1;
+        File.WriteAllBytes(id,ciphertext);
+        bool rejected=false;
+        try { SignalIdentity.GetOrCreateId(legacyFolder.FullName); } catch(InvalidDataException) { rejected=true; }
+        Check(rejected && File.ReadAllBytes(id).SequenceEqual(ciphertext), "never replace an unreadable identity");
+    }
+    finally { legacyFolder.Delete(recursive:true); }
+}
+
 const string route = "/api/tvmiddleware/api/v2/channel/list/";
+{
+    var links = new LinkRenewal();
+    Check(!links.Take(100 * 60000), "never request a link based only on channel age");
+    foreach (int minute in new[] { 33, 69, 106 })
+    {
+        long now = minute * 60_000L;
+        links.Arm(now);
+        Check(!links.Take(now + 2999) && links.Take(now + 3000) && links.Attempts == 1,
+            $"renew on a fresh authorization at {minute} minutes");
+        Check(!links.Take(now + 3000 + LinkRenewal.ResponseMs - 1), "do not overlap requests");
+        if (minute == 33)
+        {
+            links.Cancel();
+            Check(!links.Take(now + 30_000), "cancel retry on a received link or interrupted tune");
+        }
+        else
+        {
+            Check(links.Take(now + 3000 + LinkRenewal.ResponseMs) && links.Attempts == 2 &&
+                !links.Take(now + 60_000), "missing response allows exactly one retry in this session");
+        }
+    }
+    links.Arm(0);
+    Check(!links.Take(90000), "a paused tune cannot use a stale renewal window");
+}
 {
     var origin = new Uri("https://media.example.test/guide/live.m3u8");
     const string singleMaster = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080\n";
@@ -527,6 +614,286 @@ finally { profile.Delete(recursive: true); }
     var watch = new LiveRecovery(0);
     watch.DelayForPrompt(40000);
     Check(!watch.Sample(41000,false,false,false), "time spent waiting for the PIN is not a stream stall");
+}
+
+{
+    const string master = "https://media.example.test/live.m3u8";
+    var fake = new RotatingPlaylist();
+    using var client = new HttpClient(fake);
+    using var viewer = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
+    using var relay = await LocalHls.OpenAsync(new Uri(master + "?old"), default, client:client)
+        ?? throw new Exception("Relay did not open");
+    var address = relay.Address;
+    var anchor = relay.FirstUtc;
+    async Task<string[]> Segments() => (await viewer.GetStringAsync(address))
+        .Split('\n').Where(line => line.EndsWith(".ts")).ToArray();
+    var before = await Segments();
+    Check(before.Length == 4 && anchor != null, "open a dated live window");
+    Check(await relay.RenewAsync(master + "?old") == "unchanged", "identical media URL keeps the decoder");
+    Check(await relay.RenewAsync("https://other.example.test/live.m3u8") == "ineligible", "reject host change");
+    Check(await relay.RenewAsync(master + "?expired") == "unavailable http=403", "reject denied playlist");
+    foreach (var key in new[]{"clock","sequence","gap","duration","changed","backward","undated","discontinuity"})
+        Check(await relay.RenewAsync(master + "?" + key) == "unmatched", "reject conflicting " + key);
+    Check((await Segments()).SequenceEqual(before), "failed renewal leaves the existing live URL in use");
+    var delayed = relay.RenewAsync(master + "?delayed");
+    await fake.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(2));
+    Check((await Segments()).SequenceEqual(before) && !delayed.IsCompleted, "candidate cannot block VLC polls");
+    fake.Release.SetResult();
+    Check(await delayed == "switched", "allow an overlapping fresh link");
+    fake.ExpireOld = true;
+    var after = await Segments();
+    Check(relay.Address == address && relay.FirstUtc == anchor && after.Length == 4 &&
+        after.Take(3).SequenceEqual(before.Skip(1)) && after[3] != before[3],
+        "keep VLC address, programme clock and overlapping routes after expiry");
+    Check(await viewer.GetStringAsync(new Uri(address,after[^1])) == "segment-104", "read next segment after expiry");
+    fake.OneTransientFailure = true;
+    Check((await Segments()).SequenceEqual(after) && relay.Summary.Contains("lastPlaylistFault=http-503") &&
+        relay.Summary.Contains("playlistHttp=200") && !relay.Summary.Contains("?delayed"),
+        "retry a temporary playlist error without leaking URL data");
+    fake.Deny = true;
+    try { await Segments(); } catch (HttpRequestException) { }
+    Check(relay.Summary.Contains("lastPlaylistFault=http-403"), "distinguish denied from transient playlists");
+    fake.Deny = false;
+    fake.End = true;
+    try { await Segments(); } catch (HttpRequestException) { }
+    Check(relay.Summary.Contains("lastPlaylistFault=ended"), "record an upstream end marker");
+    relay.Dispose();
+    Check(await relay.RenewAsync(master + "?old") == "cancelled", "closed tune cannot be renewed");
+}
+
+{
+    var now = DateTimeOffset.UtcNow;
+    var folder = Directory.CreateTempSubdirectory("DinboxUpdateTest-");
+    try
+    {
+        var file = Path.Combine(folder.FullName, "choice.json");
+        var version = new Version(1, 2, 0);
+        new UpdateChoice(RemindAfter: now.AddHours(24)).Save(file);
+        var choice = UpdateChoice.Read(file);
+        Check(!choice.ShouldAsk(version, now.AddHours(23.99)) && choice.ShouldAsk(version, now.AddDays(1)),
+            "postpone exactly 24 hours across restarts");
+        new UpdateChoice(Skip: "1.2.0").Save(file);
+        choice = UpdateChoice.Read(file);
+        Check(!choice.ShouldAsk(version,now.AddYears(1)) && choice.ShouldAsk(new Version(1,2,1),now),
+            "skip persistent only through the selected release");
+        File.WriteAllText(file, "invalid");
+        Check(UpdateChoice.Read(file).ShouldAsk(version,now), "recover malformed update preference");
+        var feed = new ReleaseFeed();
+        using var client = new HttpClient(feed);
+        var updates = new ReleaseUpdates(client);
+        Check(await updates.LatestAsync("1.2.0", false, default) == null &&
+            await updates.LatestAsync("1.3.0-preview", true, default) == null, "never downgrade or reinstall stable");
+        Check(await updates.LatestAsync("1.2.0-preview", false, default) != null, "preview can graduate to matching stable");
+        foreach (var bad in new[]{ "draft", "prerelease", "badtag" })
+        {
+            feed.Mode = bad;
+            Check(await updates.LatestAsync("1.1.3", false, default) == null, "ignore " + bad);
+        }
+        foreach (bool installed in new[]{true,false})
+        {
+            feed.Mode = "valid";
+            var offer = (await updates.LatestAsync("1.1.5-preview", installed, default))!;
+            Check(offer.Asset == (installed ? "DinboxTV-OnlineSetup.exe" : "DinboxTV.exe"), "match edition " + offer.Asset);
+            foreach (string mode in new[]{"valid","wrong","missing","duplicate","truncated","digest","foreign","downgrade","denied"})
+            {
+                feed.Mode = mode;
+                string? hash = null;
+                try
+                {
+                    hash = await updates.DownloadAsync(mode == "digest" ? offer with { Digest = "sha256:bad" } : offer,
+                        folder.FullName, new Progress<int>(), default);
+                }
+                catch (Exception e) when (e is InvalidDataException or HttpRequestException) { }
+                var payload = Path.Combine(folder.FullName, offer.Asset);
+                Check(mode == "valid" ? hash == ReleaseFeed.Hash && File.ReadAllText(payload) == "sample" : hash == null,
+                    "verify " + offer.Asset + " " + mode);
+                File.Delete(payload);
+            }
+        }
+    }
+    finally { folder.Delete(true); }
+}
+
+{
+    var basis = new Uri("https://live.example.test/live.m3u8");
+    string Playlist(int first, bool recording) => "#EXTM3U\n#EXT-X-TARGETDURATION:6\n" +
+        $"#EXT-X-MEDIA-SEQUENCE:{(recording ? 0 : first)}\n" +
+        $"#EXT-X-PROGRAM-DATE-TIME:{DateTimeOffset.UnixEpoch.AddSeconds(6*first+(recording ? 2.836 : 0)):O}\n" +
+        string.Concat(Enumerable.Range(first,recording ? 14 : 4).Select(i=>$"#EXTINF:6,\n{i}.ts\n")) +
+        (recording ? "#EXT-X-ENDLIST\n" : "");
+    var live = LiveManifest.Parse(basis, Playlist(4,false))!;
+    var dvr = Playlist(0,true);
+    var recorded = LiveManifest.Parse(basis,dvr,true)!;
+    Check(LiveManifest.Parse(basis,dvr) == null && recorded.Pieces.Length == 14, "DVR end markers remain excluded from live feeds");
+    Check(LiveManifest.Parse(basis,dvr.Replace("1.ts","https://elsewhere.test/1.ts"),true) == null &&
+        LiveManifest.Parse(basis,dvr.Replace("#EXTM3U","#EXTM3U\n#EXT-X-KEY:METHOD=AES-128"),true) == null, "DVR playlist restrictions");
+    Check(ArchiveBridge.Overlap(live,recorded)==7 && ArchiveBridge.Overlap(live,LiveManifest.Parse(basis,Playlist(9,true),true)!)==-1,
+        "locate DVR overlap by UTC across distinct sequence spaces");
+    var splice = ArchiveBridge.Append(live,recorded.Pieces.Skip(8).Take(3));
+    var more = ArchiveBridge.Append(splice,recorded.Pieces.Skip(11).Take(3));
+    var joined = ArchiveBridge.Append(more,LiveManifest.Parse(basis,Playlist(11,false))!.Pieces.Skip(3));
+    Check(joined.Sequence()==8 && joined.FirstUtc()==48 && joined.Pieces.Select(p=>p.Url.AbsolutePath)
+        .SequenceEqual(Enumerable.Range(8,7).Select(n=>"/"+n+".ts")), "no skipped or repeated sequence across both splices");
+    byte[] Frame(byte pts, byte counter)
+    {
+        var ts = new byte[188];
+        byte[] head = [0x47,0x40,211,counter,0,0,1,0xe0,0,0,0x80,0x80,5,0x21,0,1,0,pts];
+        head.CopyTo(ts,0);
+        return ts;
+    }
+    var map = TransportClock.Learn(Frame(7,0x10),Frame(11,0x11));
+    Check(map?.Convert(Frame(15,0x12)) is { } synced && synced.SequenceEqual(Frame(11,0x11)), "continue the same decoder clock and counter across a DVR splice");
+    var mismatch = Frame(7,0x10);
+    mismatch[123] = 1;
+    Check(TransportClock.Learn(mismatch,Frame(11,0x11))==null && TransportClock.Learn(mismatch,[])==null,
+        "reject even one changed media byte or a truncated segment");
+}
+
+{
+    var upstream = new ArchiveOrigin();
+    using var client = new HttpClient(upstream);
+    using var viewer = new HttpClient(new HttpClientHandler { UseProxy=false }) { Timeout=TimeSpan.FromSeconds(5) };
+    using var relay = await LocalHls.OpenAsync(new Uri("https://live.example.test/old.m3u8"),default,client:client)
+        ?? throw new Exception("Could not start test relay");
+    var time = new ArchiveClock();
+    relay.BridgeClock = time;
+    relay.AllowBridge = true;
+    var trace = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    relay.Report = trace.Enqueue;
+    async Task<(int Number, string Path)> Poll(bool? needLink=null)
+    {
+        var work = viewer.GetStringAsync(relay.Address);
+        if (needLink != null)
+        {
+            using var deadline = new CancellationTokenSource(3000);
+            LocalHls.LinkRequest? request;
+            while ((request=relay.TakeRequest())==null) await Task.Delay(5,deadline.Token);
+            if (request.Live!=needLink) throw new Exception("Unexpected portal tune");
+            request.Response.SetResult(request.Live?"https://live.example.test/new.m3u8":"https://dvr.example.test/archive.m3u8");
+        }
+        var body = (await work).Trim().Split('\n');
+        if (body.Any(l=>l.Contains("example.test"))) throw new Exception("Remote URI in local playlist");
+        var parts = body.Where(l=>!l.StartsWith('#')).ToArray();
+        var first = int.Parse(body.Single(l=>l.StartsWith("#EXT-X-MEDIA-SEQUENCE:")).Split(':')[1]);
+        return (first+parts.Length-1,parts[^1]);
+    }
+    var start = await Poll();
+    var initial = await viewer.GetByteArrayAsync(new Uri(relay.Address,start.Path));
+    Check(start.Number==3 && initial.SequenceEqual(ArchiveOrigin.Frame(3,false)), "live before archive bridge");
+    upstream.Interrupted=true;
+    for(int i=4;i<=12;i++)
+    {
+        time.Seconds=(i-4)*6;
+        upstream.Last=i;
+        var next = await Poll(i==4?false:i is 10 or 12?true:null);
+        var payload=await viewer.GetByteArrayAsync(new Uri(relay.Address,next.Path));
+        Check(next.Number==i && payload.SequenceEqual(ArchiveOrigin.Frame(i,false)) && relay.Bridging==(i<12),
+            "continuous timed transport segment " + i);
+    }
+    Check(trace.Any(s=>s.Contains("return matched=true segments=8 seconds=48")) && upstream.Returns==2,
+        "stay on DVR after an unsuccessful first live handoff");
+    upstream.Last++;
+    Check((await Poll()).Number==13 && relay.Summary.Contains("playlistHttp=200"),"resume normal live playlist polling");
+}
+
+sealed class ArchiveClock : TimeProvider
+{
+    internal int Seconds;
+    public override long TimestampFrequency => 1;
+    public override long GetTimestamp() => Seconds;
+    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddSeconds(34+Seconds);
+}
+
+sealed class ArchiveOrigin : HttpMessageHandler
+{
+    internal int Last=3, Returns;
+    internal bool Interrupted;
+    internal static byte[] Frame(int index,bool archive)
+    {
+        var bytes = new byte[188];
+        byte[] head=[0x47,0x40,211,(byte)(16+index%16),0,0,1,0xe0,0,0,0x80,0x80,5,0x21,0,1,0,(byte)(archive?11:7)];
+        head.CopyTo(bytes,0);
+        bytes[100]=(byte)index;
+        return bytes;
+    }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        var uri=request.RequestUri!;
+        var dvr=uri.Host=="dvr.example.test";
+        if (uri.AbsolutePath.EndsWith(".ts"))
+            return Task.FromResult(new HttpResponseMessage { Content=new ByteArrayContent(Frame(int.Parse(uri.AbsolutePath[1..^3]),dvr)) });
+        if (uri.AbsolutePath=="/old.m3u8" && Interrupted || uri.AbsolutePath=="/new.m3u8" && ++Returns==1)
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.PaymentRequired));
+        int first=dvr?0:Last-3;
+        var date=DateTimeOffset.UnixEpoch.AddSeconds(6*first+(dvr?2.836:0));
+        var list=$"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-PROGRAM-DATE-TIME:{date:O}\n"+
+            string.Concat(Enumerable.Range(first,Last-first+1).Select(i=>$"#EXTINF:6,\n{i}.ts\n"))+
+            (dvr?"#EXT-X-ENDLIST\n":"");
+        return Task.FromResult(new HttpResponseMessage {Content=new StringContent(list)});
+    }
+}
+
+sealed class ReleaseFeed : HttpMessageHandler
+{
+    internal string Mode = "valid";
+    internal static readonly string Hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("sample"u8));
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var uri = request.RequestUri!;
+        HttpResponseMessage Text(string content) => new() { Content = new StringContent(content) };
+        if (uri.AbsoluteUri == "https://api.github.com/repos/r0gu3ptm/Dinbox-TV/releases/latest")
+        {
+            var assets = new[]{"DinboxTV.exe","DinboxTV-OnlineSetup.exe","SHA256SUMS.txt"}.Select(name =>
+                new {name, size=6, state="uploaded", digest="sha256:"+Hash.ToLowerInvariant()});
+            return Task.FromResult(Text(JsonSerializer.Serialize(new {
+                draft=Mode=="draft", prerelease=Mode=="prerelease", tag_name=Mode=="badtag" ? "v1.2.0/extra" : "v1.2.0", assets })));
+        }
+        if (uri.AbsoluteUri == "https://release-assets.githubusercontent.com/binary")
+            return Task.FromResult(Text(Mode=="truncated" ? "sam" : Mode=="wrong" ? "damage" : "sample"));
+        if (!uri.AbsoluteUri.StartsWith("https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.2.0/"))
+            throw new Exception("Unexpected update destination");
+        if (uri.AbsolutePath.EndsWith("SHA256SUMS.txt"))
+        {
+            var sums = $"{Hash}  DinboxTV.exe\n{Hash}  DinboxTV-OnlineSetup.exe\n";
+            return Task.FromResult(Text(Mode=="missing" ? "" : Mode=="duplicate" ? sums+sums : sums));
+        }
+        if (Mode=="denied") return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden));
+        var redirect = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+        redirect.Headers.Location = new Uri(Mode switch {
+            "foreign" => "https://github.com.example.test/binary", "downgrade" => "http://github.com/binary",
+            _ => "https://release-assets.githubusercontent.com/binary" });
+        return Task.FromResult(redirect);
+    }
+}
+
+sealed class RotatingPlaylist : HttpMessageHandler
+{
+    internal TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal bool ExpireOld, OneTransientFailure, Deny, End;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var uri = request.RequestUri!;
+        var key = uri.Query;
+        HttpResponseMessage Reply(string body) => new() { Content = new StringContent(body) };
+        if (uri.AbsolutePath.EndsWith(".ts")) return Reply("segment-" + uri.AbsolutePath[1..^3]);
+        if (uri.AbsolutePath == "/live.m3u8")
+        {
+            if (key == "?delayed") { Waiting.TrySetResult(); await Release.Task.WaitAsync(token); }
+            return Reply("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nmedia.m3u8" + key);
+        }
+        if (OneTransientFailure) { OneTransientFailure=false; return new(System.Net.HttpStatusCode.ServiceUnavailable); }
+        if (Deny || key == "?expired" || key == "?old" && ExpireOld) return new(System.Net.HttpStatusCode.Forbidden);
+        int n = key switch { "?old" => 100, "?backward" => 99, "?gap" => 105, _ => 101 };
+        int seq = key == "?sequence" ? 102 : n;
+        var stamp = DateTimeOffset.UnixEpoch.AddSeconds(n * 6 + (key == "?clock" ? 9 : 0));
+        var body = $"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:{seq}\n";
+        if (key != "?undated") body += $"#EXT-X-PROGRAM-DATE-TIME:{stamp:O}\n";
+        if (key == "?discontinuity") body += "#EXT-X-DISCONTINUITY\n";
+        for (int i=n; i<n+4; i++) body += $"#EXTINF:{(key=="?duration"?5:6)},\n{(key=="?changed"?i+1:i)}.ts\n";
+        return Reply(body + (End ? "#EXT-X-ENDLIST\n" : ""));
+    }
 }
 
 sealed class HlsServer(string mode) : HttpMessageHandler

@@ -52,6 +52,7 @@ public partial class MainWindow : Window
             return;
         }
 #endif
+        SetupUpdates();
         ResumeToggle.IsChecked = preferences.ResumeLive;
         Loaded += (_, _) =>
         {

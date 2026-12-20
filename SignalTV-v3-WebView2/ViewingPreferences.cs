@@ -20,8 +20,8 @@ internal sealed class ViewingPreferences
     {
         try
         {
-            if (!File.Exists(path) || new FileInfo(path).Length > 256 * 1024) return new();
-            var saved = JsonSerializer.Deserialize<ViewingPreferences>(File.ReadAllBytes(path));
+            if (!File.Exists(path)) return new();
+            var saved = JsonSerializer.Deserialize<ViewingPreferences>(ProtectedSettings.Read(path));
             if (saved?.Favourites == null) return new();
             saved.Favourites.RemoveWhere(k => !Valid(k));
             if (!Valid(saved.LastChannel)) saved.LastChannel = null;
@@ -32,7 +32,7 @@ internal sealed class ViewingPreferences
                 if (!Valid(key) || !AudioOption.Valid(saved.Audio[key])) saved.Audio.Remove(key);
             return saved;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return new(); }
     }
 
     internal Channel? ResumeTarget(IEnumerable<Channel> subscribed) =>
@@ -43,22 +43,15 @@ internal sealed class ViewingPreferences
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + "." + Guid.NewGuid().ToString("N");
-            try
-            {
-                var data = new ViewingPreferences {
-                    Favourites = Favourites.Where(Valid).ToHashSet(),
-                    LastChannel = Valid(LastChannel) ? LastChannel : null,
-                    Audio = Audio.Where(x => Valid(x.Key) && AudioOption.Valid(x.Value)).ToDictionary(),
-                    WebRewind = WebRewind,
-                    ResumeLive = ResumeLive
-                };
-                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(data));
-                File.Move(temp, path, overwrite: true);
-                return true;
-            }
-            finally { File.Delete(temp); }
+            var data = new ViewingPreferences {
+                Favourites = Favourites.Where(Valid).ToHashSet(),
+                LastChannel = Valid(LastChannel) ? LastChannel : null,
+                Audio = Audio.Where(x => Valid(x.Key) && AudioOption.Valid(x.Value)).ToDictionary(),
+                WebRewind = WebRewind,
+                ResumeLive = ResumeLive
+            };
+            ProtectedSettings.Write(path, JsonSerializer.SerializeToUtf8Bytes(data));
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }

@@ -1,9 +1,36 @@
 namespace SignalTV;
 
+// An authorization completion opens a short window for link renewal. Count
+// attempts per session, never postpone a failed request for another 100 minutes.
+internal sealed class LinkRenewal
+{
+    private long due, expires;
+    internal int Attempts { get; private set; }
+    internal const int ResponseMs = 15_000;
+
+    internal void Arm(long now)
+    {
+        Attempts = 0;
+        due = now + 3_000; // Give the newly loaded menu time to settle.
+        expires = now + 90_000;
+    }
+
+    internal bool Take(long now)
+    {
+        if (expires == 0 || now < due || now >= expires || Attempts >= 2) return false;
+        Attempts++;
+        due = now + ResponseMs;
+        return true;
+    }
+
+    internal void Cancel() => expires = 0;
+}
+
 // Each tune owns its own clock. A reconnect never extends the one-minute deadline.
 internal sealed class LiveRecovery(long started)
 {
     internal long Started { get; } = started;
+    internal LinkRenewal Links { get; } = new();
     private long lastProgress = started, retryAt = started, deadline, restoredUntil, lastRetry;
     private bool hasPlayed, interrupted;
     private long? stableSince;

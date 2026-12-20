@@ -72,6 +72,7 @@ internal sealed partial class NativeVideo : HwndHost
     internal double? ProgrammeTime(long milliseconds) => relay?.FirstUtc + milliseconds / 1000d;
     internal int ManifestStatus { get; private set; }
     internal string? DownloadSummary => relay?.Summary;
+    internal LocalHls? LiveRelay => relay;
     internal async Task<bool> PlayAsync(string source, LivePlaylist playlist, PlaybackLog health, bool adaptive)
     {
         if (surface == IntPtr.Zero || !Available || playlist.Resolve(source) is not { } mediaUri) return false;

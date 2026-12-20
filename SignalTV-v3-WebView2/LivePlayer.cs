@@ -93,6 +93,7 @@ internal sealed partial class DinboxPortal
                         session.pending = target.href;
                         return;
                     }
+                    if (session.renewOnly) { session.rejected = true; return; }
                     session.native = false;
                     if (target.protocol === 'http:') {
                         // HTTP fallback is handled only by LivePlaylist in VLC.
@@ -124,12 +125,19 @@ internal sealed partial class DinboxPortal
             display.getCurrentPopupScreenName() === 'popup' && display.getLengthOfPopupHistory?.() === 1) {
             const box = app.popupScreen?.getSelfObject?.();
             const options = box ? Array.from(box.querySelectorAll('li')).filter(e=>e.getClientRects().length) : [];
-            if (!session.bookmarkAnswered && options.length === 2 &&
+            if (options.length === 2 &&
                 !box.querySelector('input,textarea,[contenteditable=true]') &&
                 /^You stopped at the \d{1,3}:\d\d:\d\d\s*Continue watching\s*Start from the beginning$/.test(box.innerText.trim()) &&
                 options[0].innerText.trim() === 'Continue watching' &&
                 options[1].innerText.trim() === 'Start from the beginning') {
+                // The close animation may outlast a fast DVR poll. Never
+                // answer twice or hide an unrelated popup.
+                if (session.bookmarkAnswered) {
+                    if (performance.now() - session.answeredAt < 2000) return {native:true,sources:0};
+                    return {prompt:true};
+                }
                 session.bookmarkAnswered = true;
+                session.answeredAt = performance.now();
                 options[1].click();
                 // As with a reconnect notice, the portal can leave "popup" as
                 // the current name after closing an empty, unstacked dialog.
@@ -167,7 +175,8 @@ internal sealed partial class DinboxPortal
             const pending = session.pending;
             if (pending) session.supplied = true;
             session.pending = null;
-            return {native:true, pending, notice, sources:session.sources};
+            return {native:true, pending, notice, sources:session.sources,
+                renewal:!!session.renewOnly, rejected:!!session.rejected};
         }
         const v = app.device.hls?.media || document.querySelector('video');
         if (!v) return {failed:session.startupError};
@@ -219,7 +228,8 @@ internal sealed partial class DinboxPortal
         bool failed = false, bool prompt = false, bool unsupported = false, bool advancing = false,
         bool menu = false, bool notice = false, int sources = 0, int buffer = 0, int network = 0,
         int media = 0, int status = 0, int videoError = 0, bool ended = false, bool startupError = false,
-        bool expired = false, bool pin = false, uint width = 0, uint height = 0, int? lost = null,
+        bool expired = false, bool pin = false, bool renewal = false, bool rejected = false,
+        uint width = 0, uint height = 0, int? lost = null,
         int selected = -1, WebAudio[]? audio = null);
     private sealed record WebAudio(int id, string label, string lang);
 
@@ -251,6 +261,8 @@ internal sealed partial class DinboxPortal
         if (activePopup()) return false;
         if (app.player.isActive()) app.player.stop();
         if (!screen.resetCategory(id) || activePopup()) return false;
+        session.renewOnly = false;
+        session.rejected = false;
         if (browserRetry) {
             session.native = false;
             session.pending = null;
@@ -275,6 +287,7 @@ internal sealed partial class DinboxPortal
     {
         if (closed || !inPlayer || currentReplay != null || recovery == null || service.ToString() != key || previousPosition <= 0 ||
             IndependentSample() is not { State: 2 or 3 or 4, Width: > 0, Time: > 0 } info) return false;
+        recovery.Links.Cancel();
         nativeMode = NativeMode.Refreshing;
         AuthStatus = "Refreshing in background";
         refreshPosition = info.Time;
@@ -288,15 +301,17 @@ internal sealed partial class DinboxPortal
     {
         if (!RefreshingWithVideo || IndependentSample() is not { } info) return;
         nativeMode = NativeMode.Independent;
+        recovery?.Links.Arm(Environment.TickCount64);
         AuthStatus = $"Renewed at {DateTime.Now:HH:mm:ss} · decoder kept";
         Health.Write($"background-refresh-complete decoder=kept state={info.State} timeMs={info.Time} " +
             $"advancedMs={info.Time - refreshPosition} elapsedMs={Environment.TickCount64 - refreshStarted}");
     }
 
-    // After renewal the portal stays idle. Only a genuine decoder failure or
-    // stall needs a fresh stream. Re-enter through the normal authorized player.
-    private Task<bool> RecoverIndependentAsync(int starts) => RunPlayerAsync($$"""
-        const id = {{service}};
+    // Re-enter through the normal authorized player after a background login.
+    private Task<bool> RecoverIndependentAsync(int starts, bool renewal = false) => RunPlayerAsync($$"""
+        const id = {{service}}, renewOnly = {{(renewal ? "true" : "false")}};
+        if (renewOnly && (app.player.isActive() || !app.device.hls?.config ||
+            typeof app.device.play !== 'function')) return false;
         if (display.getCurrentScreenName() !== 'main' || activePopup() ||
             !screen.resetCategory(id) || Number(screen.getChannel()?.id) !== id) return false;
         display.showScreen('player', true);
@@ -304,6 +319,7 @@ internal sealed partial class DinboxPortal
         const allowNative = true;
         {{ConfigureLive}}
         session.sources = {{starts}};
+        session.renewOnly = renewOnly;
         screen.playChannel(false);
         return true;
         """);
@@ -333,7 +349,9 @@ internal sealed partial class DinboxPortal
         previousPosition = 0;
         recovery = new LiveRecovery(Environment.TickCount64);
         _ = WatchLiveAsync(recovery, allowNative ? new LivePlaylist(allowHttp) : null,
-            !allowNative && channel.Name == "E! HD");
+            !allowNative && channel.Name == "E! HD",
+            programme == null && !channel.ParentalControl &&
+            channel.Name.Trim().Equals("Digi 24 HD", StringComparison.OrdinalIgnoreCase));
     }
 
     private void StopMonitoring(string reason)
@@ -398,7 +416,29 @@ internal sealed partial class DinboxPortal
         }
     }
 
-    private async Task WatchLiveAsync(LiveRecovery watch, LivePlaylist? playlist, bool missingNativeHd)
+    // Retry once in the existing live view if the portal supplied no source.
+    // Never stop the player or retry through a prompt or an explicit refusal.
+    private const string RetryLink = """
+        const live = window[Symbol.for('SignalTV.live')];
+        if (!live?.native || !live.renewOnly || live.id !== id || live.programme ||
+            live.pending || live.supplied || live.rejected || live.sources !== sourceNumber ||
+            display.getCurrentScreenName() !== 'player' || activePopup() ||
+            Number(screen.getChannel()?.id) !== id || app.player.getMode() !== app.player.MODE_LIVETV)
+            return false;
+        screen.playChannel(false);
+        return true;
+        """;
+
+    private async Task RenewLinkAsync(LiveRecovery watch, LocalHls relay, string source)
+    {
+        string result;
+        try { result = await relay.RenewAsync(source); }
+        catch (Exception error) { result = "failed-" + error.GetType().Name; }
+        if (!closed && recovery == watch && nativeVideo?.LiveRelay == relay)
+            Health.Write($"stream-renewal-result result={result} decoder=kept timeMs={previousPosition}");
+    }
+
+    private async Task WatchLiveAsync(LiveRecovery watch, LivePlaylist? playlist, bool missingNativeHd, bool renewLive)
     {
         try
         {
@@ -408,14 +448,45 @@ internal sealed partial class DinboxPortal
             int starts = 0, acknowledged = 0;
             bool awaitingSource = false, atMenu = false;
             long nextProgress = watch.Started + 60000;
+            LocalHls? renewing = null;
+            long renewalDeadline = 0;
             await Task.Delay(350);
             while (!closed && recovery == watch && inPlayer)
             {
+                if (renewLive && confirmed && nativeVideo?.LiveRelay is { Secure:true } activeRelay)
+                {
+                    activeRelay.Report ??= Health.Write;
+                    activeRelay.AllowBridge = !RefreshingWithVideo && !LivePaused && !awaitingSource &&
+                        renewing == null && watch.Attempts == 0 && !watch.Exhausted;
+                    if (activeRelay.TakeRequest() is { } link)
+                    {
+                        await SupplyBridgeAsync(link,watch,activeRelay,starts);
+                        if (closed || recovery != watch || !inPlayer) return;
+                    }
+                }
                 var json = nativeMode == NativeMode.Portal ? await PlayerResultAsync(ReadLive) : null;
                 if (closed || recovery != watch || !inPlayer) return;
                 // Discard a late response from the pre-refresh document.
                 var reading = nativeMode != NativeMode.Portal ? new Reading(true, sources: starts) :
                     json is null or "null" or "false" ? null : JsonSerializer.Deserialize<Reading>(json);
+                // The portal can briefly have no screen during a request. Keep
+                // sampling VLC, but never suppress an interactive portal prompt.
+                if (renewing != null && (reading == null || reading is
+                    { pending: null, prompt: false, pin: false, unsupported: false, expired: false }))
+                {
+                    if (nativeMode != NativeMode.Portal || Environment.TickCount64 >= renewalDeadline)
+                    {
+                        string reason = nativeMode != NativeMode.Portal ? "session-changed" :
+                            reading == null ? "no-screen" : reading.menu ? "menu" :
+                            reading.rejected ? "non-hls" : reading.notice ? "network" : "player-waiting";
+                        Health.Write($"stream-renewal-result result=no-link reason={reason} attempt={watch.Links.Attempts} decoder=kept");
+                        if (reading?.rejected == true) watch.Links.Cancel();
+                        renewing = null;
+                        if (nativeMode == NativeMode.Portal && (reading == null || reading.menu))
+                            nativeMode = NativeMode.Independent;
+                    }
+                    reading = new Reading(true, sources: starts);
+                }
                 if (reading is { expired: true })
                 {
                     await Task.Delay(350);
@@ -460,12 +531,11 @@ internal sealed partial class DinboxPortal
                     bool newSource = sample.sources > starts;
                     if (newSource)
                     {
-                        string trigger = awaitingSource ? "after-retune" : starts == 0 ? "initial" : "portal";
+                        string trigger = renewing != null || sample.renewal ? "renewal" : awaitingSource ? "after-retune" : starts == 0 ? "initial" : "portal";
                         Health.Write($"source-received trigger={trigger} player={(sample.native ? (tryRewind ? "WebView2-Rewind" : "VLC") : "WebView")} starts={sample.sources}");
                         awaitingSource = false;
                         starts = sample.sources;
                     }
-                    bool duplicateSource = false;
                     bool waitingForFirstPicture = false;
                     long position = sample.frames;
                     if (playlist != null && sample.native)
@@ -475,10 +545,22 @@ internal sealed partial class DinboxPortal
                             // A portal retry may arrive while VLC is playing smoothly.
                             // Only replace a working decoder after a real interruption.
                             var current = IndependentSample();
-                            duplicateSource = LivePaused || current is { } infoNow &&
+                            bool duplicateSource = LivePaused || current is { } infoNow &&
                                 watch.KeepNativeDecoder(Environment.TickCount64, infoNow.State,
                                     infoNow.Width > 0 && infoNow.Time > previousPosition);
-                            if (duplicateSource) Health.Write("duplicate-source-skipped decoder=kept");
+                            if (renewing != null || sample.renewal)
+                            {
+                                // A late renewal is still a candidate, never a decoder restart.
+                                watch.Links.Cancel();
+                                if (nativeVideo?.LiveRelay is { Secure: true } active &&
+                                    (renewing == null || active == renewing) && !LivePaused && renewLive)
+                                    _ = RenewLinkAsync(watch, active, sample.pending);
+                                else Health.Write("stream-renewal-result result=cancelled");
+                                renewing = null;
+                            }
+                            else if (nativeVideo?.LiveRelay is { PortalOnArchive:true })
+                                Health.Write("archive-bridge-duplicate decoder=kept");
+                            else if (duplicateSource) Health.Write("duplicate-source-skipped decoder=kept");
                             else
                             {
                                 bool opened = await StartIndependentAsync(sample.pending, playlist);
@@ -635,13 +717,37 @@ internal sealed partial class DinboxPortal
                         if (closed || recovery != watch || !inPlayer) return;
                     }
                     LiveNotice?.Invoke(watch.Message);
+                    if (renewLive && confirmed && moving && !retry && !watch.HoldPicture &&
+                        !RefreshingWithVideo && renewing == null && !awaitingSource &&
+                        StartOverItem == null && currentReplay == null &&
+                        nativeVideo?.LiveRelay is { Secure: true, Bridging: false } relay && watch.Links.Take(now))
+                    {
+                        int page = generation;
+                        bool independent = IndependentVideo;
+                        bool requested = independent ? await RecoverIndependentAsync(starts, renewal: true) :
+                            await RunPlayerAsync($"const id = {service}, sourceNumber = {starts};\n" + RetryLink);
+                        if (closed || recovery != watch || !inPlayer) return;
+                        if (requested && page == generation && !RefreshingWithVideo && nativeVideo?.LiveRelay == relay)
+                        {
+                            renewing = relay;
+                            renewalDeadline = Environment.TickCount64 + LinkRenewal.ResponseMs;
+                            nativeMode = NativeMode.Portal;
+                            Health.Write($"stream-renewal-request trigger=authorization attempt={watch.Links.Attempts} decoder=kept timeMs={position}");
+                        }
+                        else Health.Write($"stream-renewal-result result=unavailable attempt={watch.Links.Attempts} decoder=kept");
+                    }
                     if (retry && !RefreshingWithVideo)
                     {
+                        watch.Links.Cancel();
+                        renewing = null;
                         // Re-enter the normal player for a fresh authorised tune. Never reuse a saved link.
                         bool independent = IndependentVideo;
                         awaitingSource = independent ? await RecoverIndependentAsync(starts) :
+                            nativeVideo?.LiveRelay is { PortalOnArchive:true } ? await ReturnFromBridgeAsync(starts, false) :
                             await RunPlayerAsync($"const id = {service}, browserRetry = {(browserRetry ? "true" : "false")};\n" + RetuneLive);
                         if (closed || recovery != watch || !inPlayer) return;
+                        if (awaitingSource && nativeVideo?.LiveRelay is { } activeAfterRetry)
+                            activeAfterRetry.PortalOnArchive = false;
                         if (browserRetry && awaitingSource && !independent)
                         {
                             Health.Write("browser-fallback reason=NativeStartupFailed");

@@ -15,6 +15,8 @@ internal static class SignalIdentity
     internal const string SettingsPath = "/api/tvmiddleware/api/portal/settings/list";
     internal const string LoginPath = "/api/tvmiddleware/api/login";
 
+    internal static bool ValidId(string id) => id.Length == 16 && id.All(char.IsAsciiHexDigitLower);
+
     internal static string GetOrCreateId(string dataFolder)
     {
         Directory.CreateDirectory(dataFolder);
@@ -22,17 +24,12 @@ internal static class SignalIdentity
         if (!File.Exists(path))
         {
             // Publish a complete ID even if two instances start together.
-            var temp = Path.Combine(dataFolder, Path.GetRandomFileName());
-            try
-            {
-                File.WriteAllText(temp, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)));
-                try { File.Move(temp, path); }
-                catch (IOException) when (File.Exists(path)) { /* Another instance saved its ID first. */ }
-            }
-            finally { File.Delete(temp); }
+            var value = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+            try { ProtectedSettings.Write(path, System.Text.Encoding.ASCII.GetBytes(value), overwrite: false); }
+            catch (IOException) when (File.Exists(path)) { /* Another instance saved its ID first. */ }
         }
-        var id = File.ReadAllText(path);
-        if (id.Length != 16 || !id.All(char.IsAsciiHexDigitLower))
+        var id = System.Text.Encoding.ASCII.GetString(ProtectedSettings.Read(path));
+        if (!ValidId(id))
             throw new InvalidDataException("Invalid Dinbox TV device ID.");
         return id;
     }

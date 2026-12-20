@@ -37,6 +37,28 @@
         </Style>
     </Window.Resources>
 
+    <DockPanel>
+        <Border x:Name="UpdatePanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="#162C32"
+                BorderBrush="#325550" BorderThickness="0,0,0,1" Padding="20,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button x:Name="InstallRelease" Content="Update now" Click="InstallUpdate" Style="{StaticResource ControlButton}"
+                            Foreground="#0E2221" Background="{StaticResource Accent}" FontWeight="SemiBold"/>
+                    <Button x:Name="LaterRelease" Content="Remind me later" Click="RemindLater" Style="{StaticResource ControlButton}"
+                            Margin="8,0,0,0" ToolTip="Remind me in 24 hours"/>
+                    <Button x:Name="SkipRelease" Content="Skip this version" Click="SkipVersion" Style="{StaticResource ControlButton}"
+                            Margin="8,0,0,0" ToolTip="Wait for a newer stable release"/>
+                    <Button x:Name="DismissRelease" Content="Close" Click="DismissUpdate" Style="{StaticResource ControlButton}"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="UpdateHeading" Foreground="{StaticResource Accent}" FontSize="16" FontWeight="SemiBold"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="UpdateDetail" TextWrapping="Wrap" FontSize="13" Margin="0,2,0,0"/>
+                    <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Height="4" Margin="0,8,0,0"
+                                 Foreground="{StaticResource Accent}" Background="#324451"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="60"/>
@@ -168,6 +190,8 @@
                     </Canvas>
                 </Grid>
             </Viewbox>
+            <Button x:Name="WelcomeUpdates" Content="Check for updates" Style="{StaticResource ControlButton}"
+                    Click="CheckForUpdate" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="18"/>
         </Grid>
         <Border x:Name="PortalHost" Grid.RowSpan="2" Visibility="Hidden" Background="#0E131C"/>
         <TextBlock x:Name="GuideLoading" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center"
@@ -193,6 +217,8 @@
                     <Button Style="{StaticResource ControlButton}" Content="Now" Margin="9,0,0,0" Click="JumpToNow"
                             Background="#203833" Foreground="{StaticResource Accent}" BorderBrush="#3F6C62"/>
                 </StackPanel>
+                <Button x:Name="GuideUpdates" Content="Check for updates" Click="CheckForUpdate" DockPanel.Dock="Right"
+                        Margin="0,0,14,0" VerticalAlignment="Center" Style="{StaticResource ControlButton}"/>
                 <TextBlock Text="TV guide" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
 
@@ -322,6 +348,8 @@
                 <DockPanel>
                     <Button x:Name="BackButton" Style="{StaticResource ControlButton}" Content="←  TV guide"
                             Click="ReturnToGuide" ToolTip="Stop playback and return to the guide"/>
+                    <Button x:Name="PlayerUpdate" DockPanel.Dock="Right" Content="Update" Click="ShowPlayerUpdate"
+                            Style="{StaticResource ControlButton}" Visibility="Collapsed" Foreground="{StaticResource Accent}"/>
                     <StackPanel x:Name="LiveTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0">
                         <Button x:Name="LivePause" Style="{StaticResource ControlButton}" Content="Pause"
                                 Margin="0,0,7,0" Click="PauseLive" ToolTip="Pause live TV and resume from Dinbox (Space)"/>
@@ -583,4 +611,5 @@
             </Border>
         </Popup>
     </Grid>
+    </DockPanel>
 </Window>

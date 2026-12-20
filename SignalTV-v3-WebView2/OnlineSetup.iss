@@ -6,7 +6,7 @@
 [Setup]
 AppId=DinboxTV.Online.x64
 AppName=Dinbox TV
-AppVersion=1.1.3
+AppVersion=1.1.7
 AppVerName=Dinbox TV
 AppPublisher=Dinbox TV
 DefaultDirName={localappdata}\Programs\Dinbox TV
@@ -19,7 +19,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=yes
 DisableWelcomePage=no
 UsePreviousAppDir=no
-UsePreviousTasks=no
+UsePreviousTasks=yes
 OutputDir=..
 OutputBaseFilename=DinboxTV-OnlineSetup
 SetupIconFile=Assets\Dinbox.ico

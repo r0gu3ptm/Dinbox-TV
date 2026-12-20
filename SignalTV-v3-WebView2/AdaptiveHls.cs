@@ -12,7 +12,7 @@ namespace SignalTV;
 // stay with the original HLS player.
 internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
 {
-    internal sealed record Piece(Uri Url, double Duration, int Line);
+    internal sealed record Piece(Uri Url, double Duration, int Line, TransportClock? Alignment = null);
 
     // Map VLC's time within the first playlist to the archive's UTC clock.
     // A programme date on a later segment anchors the earlier ones too.
@@ -32,6 +32,34 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
             if (Pieces[index].Line == i) elapsed += Pieces[index++].Duration;
         }
         return null;
+    }
+
+    // A new URL is safe to splice only when the sequence numbers AND the
+    // programme clock identify the same overlapping transport stream pieces.
+    internal long? Sequence()
+    {
+        const string tag = "#EXT-X-MEDIA-SEQUENCE:";
+        var line = Lines.FirstOrDefault(l => l.StartsWith(tag, StringComparison.Ordinal));
+        return line != null && long.TryParse(line[tag.Length..], NumberStyles.None,
+            CultureInfo.InvariantCulture, out long n) ? n : null;
+    }
+
+    internal bool ContinuesWith(LiveManifest next)
+    {
+        if (Sequence() is not long a || next.Sequence() is not long b ||
+            b < a || b - a > Pieces.Length - 2 || FirstUtc() is not double time ||
+            next.FirstUtc() is not double start ||
+            Lines.Concat(next.Lines).Any(l => l.StartsWith("#EXT-X-DISCONTINUITY", StringComparison.Ordinal)))
+            return false;
+        int shift = (int)(b - a);
+        if (shift + next.Pieces.Length < Pieces.Length ||
+            Math.Abs(time + Pieces.Take(shift).Sum(p => p.Duration) - start) > 0.05) return false;
+        for (int i = shift; i < Pieces.Length; i++)
+        {
+            var p = next.Pieces[i-shift];
+            if (Pieces[i].Duration != p.Duration || Pieces[i].Url.AbsoluteUri != p.Url.AbsoluteUri) return false;
+        }
+        return true;
     }
 
     internal static bool Eligible(Uri url) => url.Scheme is "https" or "http" &&
@@ -69,7 +97,7 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
         return child;
     }
 
-    internal static LiveManifest? Parse(Uri origin, string text)
+    internal static LiveManifest? Parse(Uri origin, string text, bool recording = false)
     {
         if (!Eligible(origin) || text.Length > 256 * 1024) return null;
         var lines = text.TrimStart('\uFEFF').Split('\n', StringSplitOptions.TrimEntries);
@@ -89,12 +117,12 @@ internal sealed record LiveManifest(string[] Lines, LiveManifest.Piece[] Pieces)
             {
                 if (s.Contains("URI=", StringComparison.OrdinalIgnoreCase) ||
                     s.StartsWith("#EXT-X-KEY") || s.StartsWith("#EXT-X-MAP") || s.StartsWith("#EXT-X-BYTERANGE") ||
-                    s.StartsWith("#EXT-X-PART") || s.StartsWith("#EXT-X-STREAM-INF") || s.StartsWith("#EXT-X-ENDLIST") ||
+                    s.StartsWith("#EXT-X-PART") || s.StartsWith("#EXT-X-STREAM-INF") || (s.StartsWith("#EXT-X-ENDLIST") && !recording) ||
                     s.StartsWith("#EXT-X-GAP") || s.StartsWith("#EXT-X-SKIP") || s.StartsWith("#EXT-X-DEFINE")) return null;
             }
             else
             {
-                if (seconds == 0 || pieces.Count >= 64 || !Uri.TryCreate(origin, s, out var url) ||
+                if (seconds == 0 || pieces.Count >= (recording ? 2048 : 64) || !Uri.TryCreate(origin, s, out var url) ||
                     !Eligible(url) || origin.Scheme != url.Scheme || origin.IdnHost != url.IdnHost ||
                     !url.AbsolutePath.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)) return null;
                 pieces.Add(new(url, seconds, line));
@@ -127,6 +155,7 @@ internal sealed class AdaptiveHls : IDisposable
     private int workers = 6, peak, parallel, whole, hits, retries, failures, requested, prefetched;
     private long bytes, milliseconds;
     private double lastRate, lastSpeed;
+    private string lastSegmentFault = "none";
     internal TransferSample Sample
     {
         get { lock (sync) return new(parallel + whole, lastRate, lastSpeed, failures); }
@@ -146,7 +175,7 @@ internal sealed class AdaptiveHls : IDisposable
     {
         lock (sync)
         {
-            return FormattableString.Invariant($"workers={workers} peak={peak} parallel={parallel} whole={whole} requested={requested} prefetched={prefetched} hits={hits} retries={retries} failures={failures} Mbps={bytes * 0.008 / Math.Max(1,milliseconds):F2}");
+            return FormattableString.Invariant($"workers={workers} peak={peak} parallel={parallel} whole={whole} requested={requested} prefetched={prefetched} hits={hits} retries={retries} failures={failures} lastSegmentFault={lastSegmentFault} Mbps={bytes * 0.008 / Math.Max(1,milliseconds):F2}");
         }
     }
 
@@ -245,9 +274,19 @@ internal sealed class AdaptiveHls : IDisposable
             }
             return data;
         }
-        catch
+        catch (Exception error)
         {
-            if (!stop.IsCancellationRequested) lock (sync) failures++;
+            if (!stop.IsCancellationRequested) lock (sync)
+            {
+                failures++;
+                lastSegmentFault = error switch
+                {
+                    HttpRequestException { StatusCode: { } status } => $"http-{(int)status}",
+                    OperationCanceledException => "timeout",
+                    InvalidDataException => "invalid",
+                    _ => "transport"
+                };
+            }
             throw;
         }
         finally { transfer.Release(); }

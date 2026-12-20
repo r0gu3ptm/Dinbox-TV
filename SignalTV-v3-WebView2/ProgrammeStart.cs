@@ -52,9 +52,19 @@ internal sealed partial class DinboxPortal
         if (item == null || recovery != watch || generation != page || RefreshingWithVideo ||
             !inPlayer || !channels.Contains(station)) return null;
 
-        // The regular portal player issues the archive URL for this exact
-        // subscribed programme. Do not construct or modify playback timestamps.
-        bool started = await RunPlayerAsync($$"""
+        bool started = await RequestRecordingAsync(item);
+        if (!started || closed || !inPlayer || page != generation || recovery != watch) return null;
+        StartMonitoring(service, true, false, station, TuneReason.StartOver, item, secondsBack);
+        resumeAt = position;
+        if (selection != null)
+            Health.Write($"archive-seek fromStart={position:F1} behindLive={UtcSeconds-selection.Timestamp:F1}");
+        else Health.Write($"start-over ageSeconds={now-item.Start} backSeconds={secondsBack}");
+        return item;
+    }
+
+    // The regular portal player issues the archive URL for this exact
+    // subscribed programme. Do not construct or modify playback timestamps.
+    private Task<bool> RequestRecordingAsync(ArchiveEntry item) => RunPlayerAsync($$"""
             const id = {{service}};
             const batch = window[Symbol.for('SignalTV.archive')];
             if (activePopup() || batch?.id !== id || batch.request !== {{archiveRequest}} ||
@@ -74,14 +84,6 @@ internal sealed partial class DinboxPortal
             screen.playProgram(false);
             return true;
             """);
-        if (!started || closed || !inPlayer || page != generation || recovery != watch) return null;
-        StartMonitoring(service, true, false, station, TuneReason.StartOver, item, secondsBack);
-        resumeAt = position;
-        if (selection != null)
-            Health.Write($"archive-seek fromStart={position:F1} behindLive={UtcSeconds-selection.Timestamp:F1}");
-        else Health.Write($"start-over ageSeconds={now-item.Start} backSeconds={secondsBack}");
-        return item;
-    }
 
     private async Task TryPortalRecordingAsync(LiveRecovery watch)
     {

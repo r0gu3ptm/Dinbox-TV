@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DinboxTV</AssemblyName>
-    <Version>1.1.3</Version>
+    <Version>1.1.7</Version>
     <RootNamespace>SignalTV</RootNamespace>
     <Product>Dinbox TV</Product>
     <AssemblyTitle>Dinbox TV</AssemblyTitle>
@@ -21,6 +21,15 @@
     <EmbeddedResource Include="ChannelLogos.zip" LogicalName="SignalTV.ChannelLogos.zip" Condition="'$(DinboxOnline)' != 'true'" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   </ItemGroup>
+  <ItemGroup Condition="'$(DinboxStandalone)' == 'true' Or '$(DinboxOnline)' == 'true'">
+    <EmbeddedResource Include="obj\UpdateHelper.exe" LogicalName="Dinbox.UpdateHelper.exe" />
+  </ItemGroup>
+  <Target Name="BuildUpdateHelper" BeforeTargets="PrepareForBuild"
+          Inputs="UpdateHelper.cs;SignalTV.csproj" Outputs="obj\UpdateHelper.exe"
+          Condition="'$(DinboxStandalone)' == 'true' Or '$(DinboxOnline)' == 'true'">
+    <MakeDir Directories="obj" />
+    <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\csc.exe&quot; /nologo /target:winexe /platform:x64 /optimize+ /define:UPDATE_HELPER /reference:System.Windows.Forms.dll /out:obj\UpdateHelper.exe UpdateHelper.cs" />
+  </Target>
   <Import Project="Standalone.targets" Condition="'$(DinboxStandalone)' == 'true'" />
   <PropertyGroup Condition="'$(DinboxOnline)' == 'true'">
     <DefineConstants>$(DefineConstants);DINBOX_STANDALONE;DINBOX_ONLINE</DefineConstants>
