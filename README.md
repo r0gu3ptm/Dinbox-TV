@@ -2,6 +2,8 @@
 
 An independent Windows x64 client for Dinbox subscribers. Sign in through the Dinbox portal to browse your channel guide, watch live TV and replay available programmes. Channel access, picture quality and archive availability depend on your subscription and the provider.
 
+See the [project history](PROJECT_HISTORY.md) for release milestones, playback fixes, test results and the release checklist.
+
 ## Dinbox TV 1.1.9 for Windows x64
 
 [Version 1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) fixes a standalone update failure caused by temporary Windows file locks. The updater waits and retries, verifying the download again before each attempt.

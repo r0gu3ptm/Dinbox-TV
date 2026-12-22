@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/PROJECT_HISTORY.md
 !/SignalTV-v3-WebView2/
 !/SignalTV-v3-WebView2-Tests/
 /SignalTV-v3-WebView2/*
