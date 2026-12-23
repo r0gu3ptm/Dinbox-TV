@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     private static readonly Brush SelectedTile = Colour("#234840");
     private static readonly Brush DefaultLine = Colour("#243242");
 
-    private readonly ViewingPreferences preferences = ViewingPreferences.Load(ViewingPreferences.LocalFile);
+    private readonly ViewingPreferences preferences;
     private HashSet<string> favourites => preferences.Favourites;
     private bool resumePending, resuming, saveWarning, archiveOpen;
     private readonly Dictionary<Button, Channel> channelButtons = [];
@@ -41,17 +41,23 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        InitializeComponent();
 #if DINBOX_STANDALONE
         if (Environment.GetCommandLineArgs() is [_, "--check-bundle"])
         {
+            // Exercise first-run layout without reading this user's viewing history,
+            // starting the updater or resuming a channel during installation.
+            preferences = new();
+            InitializeComponent();
             ShowInTaskbar = false;
             Opacity = 0;
             ShowActivated = false;
-            Loaded += async (_, _) => Application.Current.Shutdown(await Standalone.CheckAsync(this));
+            Loaded += (_, _) => ShowView(View.Welcome);
+            ContentRendered += CheckFirstRun;
             return;
         }
 #endif
+        preferences = ViewingPreferences.Load(ViewingPreferences.LocalFile);
+        InitializeComponent();
         SetupUpdates();
         ResumeToggle.IsChecked = preferences.ResumeLive;
         Loaded += (_, _) =>
@@ -67,7 +73,11 @@ public partial class MainWindow : Window
         SetupLiveTools();
         connectionTimer.Tick += CheckConnection;
         archiveTimer.Tick += LoadVisibleArchives;
-        clock.Tick += (_, _) => { if (view == View.Guide && channels.Length > 0) RefreshClock(); QueueArchives(); };
+        clock.Tick += (_, _) => {
+            if (view == View.Guide && channels.Length > 0) RefreshClock();
+            QueueArchives();
+            RefreshVisibleCategory();
+        };
         edgeTimer.Tick += (_, _) => CheckPlayerEdge();
         Deactivated += (_, _) => { HideOverlays(); LiveMessage.IsOpen = false; };
         Activated += (_, _) => LiveMessage.IsOpen = PlayerView.IsVisible && MessageText.Text.Length > 0;
@@ -82,6 +92,16 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => clock.Stop();
     }
+
+#if DINBOX_STANDALONE
+    private async void CheckFirstRun(object? sender, EventArgs e)
+    {
+        ContentRendered -= CheckFirstRun;
+        bool ready = Welcome.IsVisible && LoginButton.IsVisible && LoginButton.IsEnabled &&
+                     LoginButton.ActualWidth > 0 && LoginButton.ActualHeight > 0;
+        Application.Current.Shutdown(ready ? await Standalone.CheckAsync(this) : 9);
+    }
+#endif
 
     private DateTime WindowEnd => windowStart.AddMinutes(VisibleMinutes);
     private double TimelineWidth => Math.Max(0, viewportWidth - StationColumn.Width.Value);
@@ -121,17 +141,31 @@ public partial class MainWindow : Window
         Select(ProgrammeAtGuideTime(selected.Channel));
     }
 
-    private void ShowAllChannels(object sender, RoutedEventArgs e) => ApplyChannelFilter(false);
-    private void ShowFavourites(object sender, RoutedEventArgs e) => ApplyChannelFilter(true);
+    private bool resettingFilters;
 
-    private void ApplyChannelFilter(bool onlyFavourites)
+    private void ShowAllChannels(object sender, RoutedEventArgs e)
     {
-        favouritesOnly = onlyFavourites;
+        resettingFilters = true;
+        try
+        {
+            favouritesOnly = false;
+            ChannelSearch.Clear();
+            ArchiveFilter.SelectedIndex = 0;
+            GuideCategory.SelectedIndex = 0;
+        }
+        finally { resettingFilters = false; }
+        ResetGuideResults();
+    }
+
+    private void ShowFavourites(object sender, RoutedEventArgs e)
+    {
+        favouritesOnly = true;
         ResetGuideResults();
     }
 
     private void ResetGuideResults()
     {
+        if (resettingFilters) return;
         archiveScanStart = DateTime.UtcNow;
         GuideScroll.ScrollToTop();
         RenderGuide();
@@ -262,6 +296,7 @@ public partial class MainWindow : Window
         }
         if (newList)
         {
+            _ = LoadCategoriesAsync();
             guideArchives.Clear();
             listingChecks.Clear();
             replayFeeds.Clear();
@@ -388,12 +423,18 @@ public partial class MainWindow : Window
 
     private void HideOverlays()
     {
+        DrawerCategory.IsDropDownOpen = false;
         TimelinePopup.IsOpen = false;
         FullscreenBar.IsOpen = ChannelPanel.IsOpen = false;
     }
 
     private void CheckPlayerEdge()
     {
+        if (IsActive && ChannelPanel.IsOpen && DrawerCategory.IsDropDownOpen)
+        {
+            hideChannelsAt = Environment.TickCount64 + 900;
+            return;
+        }
         if (IsActive && (TimelinePopup.IsOpen || FullSound.IsDropDownOpen || FullQuality.IsDropDownOpen))
         {
             hideBarAt = Environment.TickCount64 + 1000;
@@ -429,6 +470,7 @@ public partial class MainWindow : Window
                 // focusing a WPF popup, which doesn't activate its own top-level window.
                 PlayerMount.Focus();
                 ChannelPanel.IsOpen = true;
+                RefreshVisibleCategory();
                 PopulateDrawer(true);
                 DrawerSearch.Focus();
             }
@@ -441,22 +483,29 @@ public partial class MainWindow : Window
 
     private void FilterDrawer(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || !ChannelPanel.IsOpen) return;
+        if (!IsLoaded || !ChannelPanel.IsOpen || resettingFilters) return;
         if (sender == DrawerFavourites || sender == DrawerAll) drawerFavourites = sender == DrawerFavourites;
+        if (sender == DrawerAll && DrawerSearch.Text.Length > 0)
+        {
+            resettingFilters = true;
+            try { DrawerSearch.Clear(); }
+            finally { resettingFilters = false; }
+        }
+        if (sender == DrawerAll && DrawerCategory.SelectedIndex > 0) { DrawerCategory.SelectedIndex = 0; return; }
         PopulateDrawer(true);
     }
 
     private void PopulateDrawer(bool scroll)
     {
         var rows = ChannelPicker.Rows(channels, liveProgrammes, favourites, replaying ? null : playingKey,
-            DrawerSearch.Text, drawerFavourites, DateTime.Now);
+            DrawerSearch.Text, drawerFavourites, DateTime.Now, categoryMembers);
         DrawerCount.Text = rows.Length.ToString(CultureInfo.CurrentCulture);
         DrawerHint.Visibility = DrawerSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PaintFilter(DrawerAll, !drawerFavourites);
+        PaintFilter(DrawerAll, !drawerFavourites && categoryMembers == null);
         PaintFilter(DrawerFavourites, drawerFavourites);
         DrawerEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DrawerEmpty.Text = drawerFavourites && favourites.Count == 0 ?
-            "Add favourites from the TV guide to see them here." : "No matching channels.";
+        DrawerEmpty.Text = categoryMessage ?? (drawerFavourites && favourites.Count == 0 ?
+            "Add favourites from the TV guide to see them here." : "No matching channels.");
         DrawerList.ItemsSource = rows;
         if (scroll && rows.Length != 0)
             DrawerList.ScrollIntoView(rows.FirstOrDefault(r => r.Playing) ?? rows[0]);
@@ -615,7 +664,7 @@ public partial class MainWindow : Window
         if (view != View.Guide || channels.Length == 0) return;
         DateHeading.Text = windowStart.ToString("ddd, d MMM", CultureInfo.CurrentCulture);
         GuideHeader.Width = viewportWidth;
-        PaintFilter(AllButton, !favouritesOnly);
+        PaintFilter(AllButton, !favouritesOnly && categoryMembers == null);
         PaintFilter(FavouritesButton, favouritesOnly);
         GuideRows.Children.Clear();
         TimeHeader.Children.Clear();
@@ -623,10 +672,7 @@ public partial class MainWindow : Window
         programmeButtons.Clear();
         nowMarkers.Clear();
 
-        string query = ChannelSearch.Text.Trim();
-        var visibleChannels = channels.Where(channel =>
-            (!favouritesOnly || favourites.Contains(channel.Key)) &&
-            ChannelPicker.Matches(channel, query));
+        var visibleChannels = ChannelPicker.Filter(channels, categoryMembers, favourites, favouritesOnly, ChannelSearch.Text);
         var filter = FilterFeed;
         archiveCandidates = filter == null ? [] : visibleChannels.Where(c =>
             ReplayGuide.Candidate(c, filter, replayFeeds.GetValueOrDefault(c.Key))).ToArray();
@@ -747,7 +793,7 @@ public partial class MainWindow : Window
         string favourite = favourites.Contains(channel.Key) ? "  ★" : "";
         description.Children.Add(new TextBlock
         {
-            Text = $"{channel.Number}{favourite}  ·  {channel.Category}", FontSize = 11, Foreground = Muted,
+            Text = $"{channel.Number}{favourite}  ·  {CategoryLabel(channel)}", FontSize = 11, Foreground = Muted,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight, LineHeight = 14,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
@@ -838,7 +884,7 @@ public partial class MainWindow : Window
             selected.Show.Minutes == 0 && selected.Show.Title == "No programme information" ? "LIVE TV" :
             selected.Start <= now && now < selected.End ? "ON NOW" :
             selected.Start > now ? "UPCOMING" : "EARLIER";
-        ProgrammeMeta.Text = $"{selected.Channel.Name}  ·  {selected.Channel.Category}  ·  " +
+        ProgrammeMeta.Text = $"{selected.Channel.Name}  ·  {CategoryLabel(selected.Channel)}  ·  " +
             $"{Time(selected.Start)}–{Time(selected.End)}";
         var next = Schedule(selected.Channel, selected.End, selected.End.AddHours(1)).FirstOrDefault();
         NextStart.Text = next is null ? "UP NEXT" : $"UP NEXT  ·  {Time(next.Start)}";

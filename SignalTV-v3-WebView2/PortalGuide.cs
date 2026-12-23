@@ -105,8 +105,7 @@ internal static class PortalGuide
             if (id.Length == 0 || string.IsNullOrWhiteSpace(name)) continue;
             string number = new[] { Field(row, "lcn_number"), Field(row, "number") }
                 .FirstOrDefault(n => int.TryParse(n, out int num) && num > 0) ?? (result.Count + 1).ToString();
-            string category = WebUtility.HtmlDecode(Field(row, "category_name"));
-            result.TryAdd(id, new Channel(number, name, category.Length == 0 ? "Live TV" : category,
+            result.TryAdd(id, new Channel(number, name, "Live TV",
                 string.Concat(name.Where(char.IsLetterOrDigit).Take(2)).ToUpperInvariant(), "#71D6C1",
                 [], id, Yes(Field(row, "is_parent_control"))));
         }

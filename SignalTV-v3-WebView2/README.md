@@ -2,6 +2,16 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
+## Categories and playback in 1.1.10
+
+Open **All categories** beside **TV guide** or in the full-screen channel list. Both menus show the categories from the Dinbox portal’s TV menu in the same order. The app checks the groups together on first use and refreshes them about every five minutes while a category is visible, or when you next open the menu after that interval.
+
+If a known channel is absent from every group, Dinbox TV can include it locally in **Filme și seriale** (18 film and entertainment channels), **Știri** (DW HD ENG), **Lifestyle** (Food Network HD) or **Religie** (Maria TV). Any portal assignment takes priority on the next refresh. If a group request fails, the app skips local additions for that check. These adjustments do not change the portal or your subscription.
+
+The guide and full-screen list share the selection. Search and favourites narrow the results, and the guide also supports archive filters within a category. Choose **All categories** to remove only the category filter. Choose **All channels** to clear all filters in the current view and see every subscribed channel, including stations outside the portal groups. The category selection resets when you disconnect.
+
+The native player centres the video on black and preserves its display aspect ratio when you resize the window. Pause now handles video areas wider than 1,280 pixels.
+
 ## Local settings in 1.1.7
 
 Close older copies before upgrading. Both Windows editions share the profile under `%LOCALAPPDATA%\SignalTV`. The first normal launch automatically encrypts existing settings, including the device ID, viewing preferences, playback options, legacy choices and update preferences. The app verifies the encrypted data before replacing each file. An interrupted conversion can resume at the next launch. Older builds cannot read the new format. Upgrade all copies that use the same profile.
@@ -76,7 +86,9 @@ The installer includes the application and compact guide logos. It always downlo
 
 For a rebuild use PowerShell 7, the .NET 10 SDK and Inno Setup 6 on Windows. Run `./Publish-Online.ps1` from the project directory. The build prepares a cache using the guide's 136-pixel decode width and leaves the full logo pack unchanged. The output is written to the parent directory. Keep the pinned URLs, hashes, runtime checks and browser version in sync for updates.
 
-For isolated release checks use `/PORTABLE=auto` with an empty `/DIR="..."` to skip registration and shortcuts, or `/PORTABLE=1` to also force both private Microsoft runtimes. Run the resulting app with `--check-bundle` to test logos, VLC and a local web page without signing in.
+Starting with 1.1.10, setup runs the packaged app in a temporary folder before installing files. It checks the welcome screen and login button, logos, private player libraries, required VLC plugins and a local WebView2 page. It skips your viewing history, the updater and portal sign-in. Interactive setup selects **Open Dinbox TV** by default. Silent and portable installs skip the final launch.
+
+For isolated release checks use `/PORTABLE=auto` with an empty `/DIR="..."` to skip registration and shortcuts, or `/PORTABLE=1` to also force both private Microsoft runtimes. Run the installed app with `--check-bundle` to repeat the check. Exit codes are 0 for success, 9 for the welcome screen, 10 for logos, 11 for the bundled player, 12–15 for WebView2 and 16 for timeout. To test missing dependencies, use a disposable copy without its `Player` folder and expect 11 even on a PC with VLC installed.
 
 ## Single EXE for Windows x64
 

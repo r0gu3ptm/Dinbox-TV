@@ -219,7 +219,13 @@
                 </StackPanel>
                 <Button x:Name="GuideUpdates" Content="Check for updates" Click="CheckForUpdate" DockPanel.Dock="Right"
                         Margin="0,0,14,0" VerticalAlignment="Center" Style="{StaticResource ControlButton}"/>
-                <TextBlock Text="TV guide" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="TV guide" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="GuideCategory" Style="{StaticResource ArchivePicker}" Width="194" Height="37"
+                              Margin="18,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Channel categories"
+                              ToolTip="Filter by Dinbox TV category" IsSynchronizedWithCurrentItem="False"
+                              DropDownOpened="OpenCategories" SelectionChanged="ChangeCategory"/>
+                </StackPanel>
             </DockPanel>
 
             <Border x:Name="ProgrammeDetails" Grid.Row="1" BorderBrush="#2E4B52" BorderThickness="1" CornerRadius="12"
@@ -274,6 +280,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="AllButton" Content="All channels" Style="{StaticResource ControlButton}" Click="ShowAllChannels"
+                            ToolTip="Show every subscribed channel and clear guide filters"
                             Margin="0,0,6,0"/>
                     <Button x:Name="FavouritesButton" Content="Favourites" Style="{StaticResource ControlButton}" Click="ShowFavourites"/>
                 </StackPanel>
@@ -369,7 +376,7 @@
                                FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
             </Border>
-            <Border x:Name="PlayerMount" Focusable="True"/>
+            <Border x:Name="PlayerMount" Background="Black" Focusable="True"/>
         </DockPanel>
         <!-- WebView2 has its own HWND. A popup floats above it without resizing the video. -->
         <Popup x:Name="Stats" PlacementTarget="{Binding ElementName=PlayerMount}" Placement="Relative"
@@ -526,10 +533,14 @@
                         </Grid>
                         <UniformGrid Columns="2">
                             <Button x:Name="DrawerAll" Content="All channels" Style="{StaticResource ControlButton}"
+                                    ToolTip="Show every subscribed channel and clear list filters"
                                     Margin="0,0,4,0" Click="FilterDrawer"/>
                             <Button x:Name="DrawerFavourites" Content="★  Favourites" Style="{StaticResource ControlButton}"
                                     Margin="4,0,0,0" Click="FilterDrawer"/>
                         </UniformGrid>
+                        <ComboBox x:Name="DrawerCategory" Style="{StaticResource ArchivePicker}" Height="37" Margin="0,9,0,0"
+                                  AutomationProperties.Name="Channel categories" ToolTip="Filter by Dinbox TV category"
+                                  IsSynchronizedWithCurrentItem="False" DropDownOpened="OpenCategories" SelectionChanged="ChangeCategory"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="4,10,8,0">
                         <TextBlock x:Name="DrawerStatus" Foreground="#FFCF8B" TextWrapping="Wrap"

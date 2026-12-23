@@ -42,6 +42,7 @@ internal sealed partial class DinboxPortal
     private async Task<bool> OpenRewindAsync(Uri uri)
     {
         var view = new WebView2 {
+            DefaultBackgroundColor = System.Drawing.Color.Black,
             CreationProperties = new CoreWebView2CreationProperties {
 #if DINBOX_STANDALONE
                 BrowserExecutableFolder = Standalone.BrowserFolder(),

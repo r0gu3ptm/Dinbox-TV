@@ -41,8 +41,8 @@ public partial class MainWindow
             if (view != View.Player || !BackButton.IsEnabled || portal != dinbox || playingKey != station.Key) return null;
             if (point == null)
             {
-                string message = pause ? "Pause needs a playing channel with a Dinbox recording." :
-                    "Dinbox has no confirmed recording for this programme.";
+                string message = (pause ? portal.PauseError : null) ??
+                    "Dinbox couldn’t confirm a recording for this programme.";
                 ShowProgrammeMessage(message);
             }
             return point;

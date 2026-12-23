@@ -50,11 +50,11 @@ public partial class MainWindow
             : FilterFeed != null ? "Click a badge for the latest recording  ·  Click ↺ to replay" : guideStatus;
         ChannelCount.Text = status == null ? count : $"{count}  ·  {status}";
         if (total != 0 || GuideRows.Children.Count == 0 || GuideRows.Children[0] is not TextBlock message) return;
-        message.Text = favouritesOnly && favourites.Count == 0
+        message.Text = categoryMessage ?? (favouritesOnly && favourites.Count == 0
             ? "No favourites yet. Select a programme, then add its channel to favourites."
             : left > 0 ? "Checking the past seven days for matching recordings…"
             : FilterFeed != null ? "No matching archives found. Try another archive filter or clear your search."
-            : "No channels match your search.";
+            : "No channels match these filters.");
     }
 
     private DateTime GuideStart(DateTime now) =>

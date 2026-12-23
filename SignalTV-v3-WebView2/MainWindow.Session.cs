@@ -72,6 +72,7 @@ public partial class MainWindow
     private void ClearCatalogue()
     {
         channels = [];
+        ClearCategories();
         liveProgrammes = Array.Empty<Programme>().ToLookup(p => p.Channel.Key);
         guideArchives.Clear();
         listingChecks.Clear();

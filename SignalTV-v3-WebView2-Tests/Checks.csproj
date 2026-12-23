@@ -5,10 +5,12 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <Compile Include="../SignalTV-v3-WebView2/NativeFrame.cs" Link="NativeFrame.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ProtectedSettings.cs" Link="ProtectedSettings.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ReleaseUpdates.cs" Link="ReleaseUpdates.cs" />
     <Compile Include="../SignalTV-v3-WebView2/PortalGuide.cs" Link="PortalGuide.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ChannelPicker.cs" Link="ChannelPicker.cs" />
+    <Compile Include="../SignalTV-v3-WebView2/CategoryCoverage.cs" Link="CategoryCoverage.cs" />
     <Compile Include="../SignalTV-v3-WebView2/LiveQuality.cs" Link="LiveQuality.cs" />
     <Compile Include="../SignalTV-v3-WebView2/LiveRecovery.cs" Link="LiveRecovery.cs" />
     <Compile Include="../SignalTV-v3-WebView2/PlaybackLog.cs" Link="PlaybackLog.cs" />

@@ -5,6 +5,23 @@ static void Check(bool ok, string test) {
     Console.WriteLine("PASS " + test);
 }
 {
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    static extern bool DeleteObject(IntPtr handle);
+    foreach (var (width, height, targetWidth, targetHeight) in new[] {
+        (1024, 576, 1024, 576), (1280, 720, 1280, 720), (1281, 721, 1280, 720),
+        (1920, 960, 1280, 640), (1920, 1080, 1280, 720), (3840, 2160, 1280, 720) })
+    {
+        using var image = new System.Drawing.Bitmap(width, height);
+        var handle = image.GetHbitmap();
+        System.Windows.Media.Imaging.BitmapSource frame;
+        try { frame = NativeFrame.Capture(handle, width, height); }
+        finally { DeleteObject(handle); }
+        frame.CopyPixels(new System.Windows.Int32Rect(0, 0, 1, 1), new byte[4], 4, 0);
+        Check(frame.IsFrozen && frame.PixelWidth == targetWidth && frame.PixelHeight == targetHeight,
+            $"Retain the paused frame at {width}x{height} after releasing its native bitmap");
+    }
+}
+{
     var legacyFolder = Directory.CreateTempSubdirectory("Dinbox.Profile.");
     try
     {
@@ -502,6 +519,73 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
         "fullscreen list uses subscribed stations and identifies the playing service");
     Check(Rows(" tv 4 ",true).Single() is { Favourite:true, OnNow:"Live now" }, "current programme and favourites");
     Check(Rows("354").Single().Station.Key=="id354" && Rows("354",true).Length == 0, "channel number filtering");
+    var categories = TvCategory.Parse("""[{"Id":-1,"Name":"All"},{"Id":7,"Name":" Sports &amp; news "},{"Id":7,"Name":"duplicate"},{"Id":13,"Name":"HD"}]""");
+    Check(categories.Length == 2 && categories[0].Name == "Sports & news", "Preserve Dinbox group order and decode labels");
+    Check(categories.Select(g => g.ToString()).SequenceEqual(["Sports & news","HD"]),
+        "Use only the original TV menu names with no extra headings or prefixes");
+    var partialMenu = stations.Take(333).Select(s => s.Key).ToHashSet();
+    Check(ChannelPicker.Filter(stations, partialMenu, [], false, "").Count()==333 &&
+        ChannelPicker.Filter(stations, null, [], false, "").SequenceEqual(stations),
+        "The guide restores the full catalogue even when 21 stations have no TV menu group");
+    Check(ChannelPicker.Rows(stations,drawerShows,[],null,"",false,time,partialMenu).Length==333 &&
+        Rows("").Select(row=>row.Station).SequenceEqual(stations) && Rows("354").Single().Station == stations.Last(),
+        "The drawer restores and finds ungrouped stations in catalogue order");
+    var ids = TvCategory.Members("""["id4","id4","id5","unsubscribed"]""", stations);
+    Check(ids != null && ids.SetEquals(["id4","id5"]), "TV menu groups only include existing subscribed stations");
+    Check(ChannelPicker.Filter(stations,ids,["id4","id8"],true,"tv").Single().Key=="id4" &&
+        ChannelPicker.Rows(stations,drawerShows,[],"id5"," TV 5 ",false,time,ids).Single().Playing,
+        "Combine category, favourites and search in the guide and drawer");
+    Check(TvCategory.Members("false",stations)==null && TvCategory.Members("[]",stations)?.Count==0 &&
+        TvCategory.Parse("null").Length==0,"Distinguish category lookup errors from an empty list");
+    var stationXml = PortalGuide.Catalogue(Parse("<root><channels><item><id>2</id><name>A</name><category_id>17</category_id><has_subscription>1</has_subscription></item></channels></root>"));
+    var stationJson = PortalGuide.Catalogue(Parse("""{"channels":[{"id":2,"name":"A","category_id":"17","has_subscription":true}]}"""));
+    Check(stationXml.Channels.Single().Category == "Live TV" && stationJson.Channels.Single().Category == "Live TV",
+        "The channel catalogue never supplies a second set of group labels");
+}
+{
+    TvCategory[] groups = [new(1,"Filme și seriale"),new(9,"Știri"),new(6,"Lifestyle"),new(14,"Religie"),new(7,"Sport")];
+    var films = new (string Id,string Name)[] {
+        ("86","AMC"),("185","AMC HD"),("87","AXN"),("95","Cinemaraton"),("96","Cinemax"),("97","Cinemax 2"),
+        ("99","Diva"),("102","Film Now"),("247","FILMBOX+comedy"),("580","FILMBOX+love&crime"),("104","Film Cafe"),
+        ("579","Film Cafe HD"),("110","DIZI"),("112","Warner TV"),("113","Viasat Kino"),("876","Viasat Kino HD"),
+        ("284","Pro Cinema"),("315","Prima Comedy")
+    };
+    var missing = films.Concat([("117","DW HD ENG"),("872","Food Network HD"),("285","Maria TV")])
+        .Select((p,i)=>new Channel((900+i).ToString(),p.Item2,"Live TV","TV","#fff",[],p.Item1)).ToArray();
+    var assigned = Enumerable.Range(1,333).Select(i=>new Channel(i.ToString(),"Station "+i,"Live TV","TV","#fff",[],"s"+i)).ToArray();
+    Channel[] all = [..assigned,..missing];
+    var raw = groups.ToDictionary(g=>g.Id, _=>new HashSet<string>());
+    raw[7].UnionWith(assigned.Select(c=>c.Key));
+    raw[9].Add("s2");
+    var full = CategoryCoverage.Build(all,groups,raw);
+    Check(full.Complete && full.Added==21 && full.Members.Values.SelectMany(m=>m).Distinct().Count()==354 &&
+        full.Members[1].SetEquals(films.Select(p=>p.Id)) && full.Members[9].SetEquals(["s2","117"]) &&
+        full.Members[6].SetEquals(["872"]) && full.Members[14].SetEquals(["285"]),
+        "Supplement all 21 original gaps after a channel renumbering and preserve overlapping memberships");
+    Check(raw[1].Count==0 && raw[6].Count==0 && raw[9].Count==1, "Local additions never mutate portal results");
+    raw[7].Add("86");
+    raw[6].Add("872");
+    var updated = CategoryCoverage.Build(all,groups,raw);
+    Check(updated.Added==19 && !updated.Members[1].Contains("86") && updated.Members[7].Contains("86") &&
+        updated.Members[6].SetEquals(["872"]), "A correction in any group takes priority on refresh");
+    raw[7].UnionWith(missing.Select(c=>c.Key));
+    Check(CategoryCoverage.Build(all,groups,raw).Added==0, "Stop all local assignments when Dinbox covers the lineup");
+    raw.Remove(7);
+    var partial = CategoryCoverage.Build(all,groups,raw);
+    Check(!partial.Complete && partial.Added==0 && partial.Members[1].Count==0,
+        "A failed group lookup cannot cause false local assignments");
+    raw[7]=[];
+    Check(CategoryCoverage.Build([missing[0] with {Name="Unrelated"}, missing[1] with {ParentalControl=true},
+        missing[2] with {ServiceId="9999"}],groups,raw).Added==0,
+        "Do not assign reused service IDs, protected channels, or similar names with other IDs");
+    Check(CategoryCoverage.Build(all,groups.Skip(1).ToArray(),raw).Members.ContainsKey(1)==false,
+        "Never create a category removed from the portal");
+}
+foreach (var (w,h,aspect) in new[] { (1714,715,16d/9),(984,805,16d/9),(1536,720,4d/3),(3840,2160,16d/9) })
+{
+    var size = NativeFrame.Fit(new System.Windows.Size(w,h),aspect);
+    Check(size.Width <= w && size.Height <= h && Math.Abs(size.Width/size.Height-aspect)<0.001 &&
+        (size.Width==w || size.Height==h), $"Keep native video inside black margins at {w}x{h}");
 }
 foreach (var (w,h) in new[] { (1224,666), (1920,960), (640,310), (880,900), (2560,1440) })
 {

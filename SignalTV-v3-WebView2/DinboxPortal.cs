@@ -133,6 +133,10 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
         browser.HorizontalAlignment = HorizontalAlignment.Center;
         browser.VerticalAlignment = VerticalAlignment.Center;
         viewport.SizeChanged += (_, _) => FitBrowser();
+        viewport.MouseLeftButtonDown += (_, e) => {
+            if (e.ClickCount == 2 && e.OriginalSource == viewport && nativeVideo != null)
+                ToggleNativeFullscreen?.Invoke();
+        };
         viewport.Children.Add(browser);
         portalMount.Child = viewport;
         Children.Add(portalMount);

@@ -104,10 +104,31 @@ internal sealed partial class NativeVideo : HwndHost
         return libvlc_media_player_play(player) == 0;
     }
 
+    // Keep the native window inside the picture. The black WPF viewport then
+    // owns the margins instead of VLC's theme-dependent Windows background.
+    private double aspect;
+    private (uint Width, uint Height) dimensions;
+
+    private void SetAspect(double value)
+    {
+        if (value == aspect || !double.IsFinite(value) || value < 0) return;
+        aspect = value;
+        InvalidateArrange();
+    }
+
+    protected override System.Windows.Size ArrangeOverride(System.Windows.Size available) =>
+        NativeFrame.Fit(available, aspect);
+
     internal (long Time, int State, uint Width, uint Height) Sample()
     {
         if (player == IntPtr.Zero) return (0, 0, 0, 0);
         libvlc_video_get_size(player, 0, out uint w, out uint h);
+        if (w > 0 && h > 0 && dimensions != (w, h))
+        {
+            dimensions = (w, h);
+            SetAspect((double)w / h);
+            nextTrackPoll = 0;
+        }
         return (libvlc_media_player_get_time(player), libvlc_media_player_get_state(player), w, h);
     }
 
@@ -126,10 +147,7 @@ internal sealed partial class NativeVideo : HwndHost
         {
             const uint clientOnlyWithFullContent = 3;
             if (old == IntPtr.Zero || !PrintWindow(surface, dc, clientOnlyWithFullContent)) return null;
-            var result = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, System.Windows.Int32Rect.Empty,
-                size.Width > 1280 ? BitmapSizeOptions.FromWidth(1280) : BitmapSizeOptions.FromEmptyOptions());
-            result.Freeze();
-            return result;
+            return NativeFrame.Capture(bmp, size.Width, size.Height);
         }
         catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
         {
@@ -150,6 +168,8 @@ internal sealed partial class NativeVideo : HwndHost
         opening = null;
         Transport = "";
         VideoCodec = "";
+        dimensions = default;
+        SetAspect(0);
         AudioTracks = [];
         nextTrackPoll = 0;
         relay?.Dispose();

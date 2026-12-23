@@ -7,10 +7,18 @@ internal sealed partial class DinboxPortal
     internal event Action? PauseRequested, TimelineRequested;
     internal ProgrammePoint? PausedPoint { get; private set; }
     internal bool LivePaused => PausedPoint != null;
+    internal string? PauseError { get; private set; }
     private (long Time,int State,uint Width,uint Height)? heldLive;
 
     internal async Task<ProgrammePoint?> LiveProgrammeAsync(Channel station, bool pause)
     {
+        PauseError = null;
+        ProgrammePoint? Failed(string reason, string message)
+        {
+            Health.Write($"live-pause-failed reason={reason}");
+            PauseError = message;
+            return null;
+        }
         if (!inPlayer || closed || recovery is not { } watch || station.ParentalControl ||
             station.Key != service.ToString() || StartOverItem != null || currentReplay != null ||
             RefreshingWithVideo || !channels.Contains(station)) return null;
@@ -24,13 +32,23 @@ internal sealed partial class DinboxPortal
 
         // Only freeze after Dinbox confirms a subscribed recording. Releasing VLC
         // prevents a long pause from accumulating live segments in the background.
-        if (IndependentSample() is not { State: 3, Width: > 0, Time: > 0 } info) return null;
+        // VLC can report Playing before its first picture and clock are ready.
+        for (int i = 0; i < 30 && IndependentSample() is not { State: 3, Width: > 0, Time: > 0 }; i++)
+        {
+            await Task.Delay(100);
+            if (page != generation || watch != recovery || closed || !inPlayer || RefreshingWithVideo) return null;
+        }
+        if (IndependentSample() is not { State: 3, Width: > 0, Time: > 0 } info)
+            return Failed("player-not-ready", "The video isn’t ready to pause yet. Try again once it’s playing.");
+        now = UtcSeconds;
+        if (!item.InProgress((long)now)) return Failed("programme-changed", "The programme just changed. Try Pause again.");
         double? stamp;
         if (nativeVideo is { } video)
         {
             stamp = video.ProgrammeTime(info.Time);
             if (video.Snapshot() is { } picture) frozenPicture.Source = picture;
-            if (frozenPicture.Source == null) return null;
+            if (frozenPicture.Source == null)
+                return Failed("frame-capture", "Couldn’t freeze the video frame. Live TV is still playing. Try Pause again.");
             UpdateNativePicture(true, false);
             video.Stop();
         }

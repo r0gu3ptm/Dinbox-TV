@@ -47,6 +47,11 @@ internal static class Standalone
         {
             if (ChannelLogos.For("Eurosport 4K") == null || ChannelLogos.For("E! HD") == null) return step;
             step = 11;
+            // VLC can initialize even when individual decoder plugins are missing.
+            var player = Path.Combine(AppContext.BaseDirectory, "Player");
+            foreach (var file in new[] { "libvlc.dll", "libvlccore.dll", @"plugins\codec\libavcodec_plugin.dll",
+                                         @"plugins\demux\libadaptive_plugin.dll", @"plugins\demux\libts_plugin.dll" })
+                if (!File.Exists(Path.Combine(player, file))) return step;
             if (!NativeVideo.Available) return step;
             step = 12;
             var profile = Path.Combine(Path.GetTempPath(), "DinboxTV-BundleCheck", Guid.NewGuid().ToString("N"));

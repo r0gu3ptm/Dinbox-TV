@@ -36,6 +36,11 @@ internal sealed partial class NativeVideo
         public IntPtr Language, Description;
     }
     [StructLayout(LayoutKind.Sequential)]
+    private struct VideoGeometry
+    {
+        public uint Height, Width, SarNumerator, SarDenominator;
+    }
+    [StructLayout(LayoutKind.Sequential)]
     private struct Description
     {
         public int Id;
@@ -69,6 +74,11 @@ internal sealed partial class NativeVideo
                 if (track.Type == 0) languages[track.Id] = AudioOption.Tag(Marshal.PtrToStringUTF8(track.Language));
                 if (track.Type == 1)
                 {
+                    // SD television often uses non-square pixels.
+                    if (track.Extra != IntPtr.Zero &&
+                        Marshal.PtrToStructure<VideoGeometry>(track.Extra) is { SarNumerator: > 0, SarDenominator: > 0 } video &&
+                        dimensions == (video.Width, video.Height) && video.Height > 0)
+                        SetAspect((double)video.Width / video.Height * video.SarNumerator / video.SarDenominator);
                     var fourcc = Encoding.ASCII.GetString(BitConverter.GetBytes(track.Codec)).TrimEnd('\0', ' ');
                     VideoCodec = fourcc switch { "h264" => "H.264", "hevc" => "HEVC", _ => fourcc };
                 }

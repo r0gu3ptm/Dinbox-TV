@@ -1,6 +1,6 @@
 # Dinbox TV project history
 
-This is a maintainer’s guide to the Windows client through [1.1.9 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9), released 20 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
+This is a maintainer’s guide to the Windows client through [1.1.10 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10), released 23 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
 
 ## Where the project started
 
@@ -33,6 +33,25 @@ Linked versions are GitHub releases. Local milestones are reconstructed from dev
 | [1.1.7](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.7) | Local preview, then stable · 20 Dec | Introduced archive recovery for Digi 24 HD on HTTP 402. Stable also shipped encrypted settings migration and the updater. |
 | [1.1.8](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.8) | Local preview, then stable · 20 Dec | Extended recovery to all eligible live stations, handled clock offsets and long recordings, and exposed recovery status in **Stats**. |
 | [1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) | Local preview, then stable · 20 Dec | Fixed standalone replacement failures caused by temporary Windows file locks. Added bounded retries, repeat verification, updater diagnostics and five Windows regression tests. |
+| [1.1.10](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10) | Local preview, then stable · 23 Dec | Added the portal’s TV categories to both channel lists and local assignments for 21 known gaps. Fixed Pause in wide windows, centred video on black and added startup checks to online setup. |
+
+### Online and standalone editions in 1.1.10
+
+Both builds use the same WPF guide, category filters, player, rewind controls, archive recovery and settings. The installed edition uses compact guide logos and downloads verified dependencies. Its updater selects the setup EXE. The standalone edition includes its dependencies and updates the single executable.
+
+The original report of a missing interface on a PC without VLC was not reproduced locally. Online setup now checks the welcome screen, logo pack, private VLC player, required plugins and WebView2 before changing the installation. A test with a missing decoder stopped setup with check 11. Interactive setup selects **Open Dinbox TV** by default. Silent updates still let the updater handle the restart.
+
+### Display and channel categories in 1.1.10
+
+VLC's native window now fits the video rectangle, leaving the margins to the black WPF background. A local test clip verified the picture and black margins in wide and tall windows. The first preview exposed two category systems with overlapping numeric IDs. The revised guide and full-screen list use only Dinbox’s TV menu. The app intersects each group with the subscribed catalogue. **All channels** clears filters and restores the original catalogue in order because some subscribed channels do not belong to any TV menu group.
+
+### Filling gaps in the TV menu
+
+[CategoryCoverage.cs](SignalTV-v3-WebView2/CategoryCoverage.cs) checks 21 known channels by service ID and name after a complete read of the portal’s TV menu. Each refresh builds a fresh set of memberships. If a channel has any portal assignment, the app keeps it and skips the local assignment. A partial response cannot establish that a channel is missing. The guide and full-screen list share the result. Two live checks covered all 354 channels with 20 and seven local additions respectively. A simulated change moved AMC out of the local film group on refresh.
+
+### PRO TV HD pause failure
+
+When the VLC surface exceeded 1,280 pixels in width, WPF rejected the width-only resize of the captured frame. Pause incorrectly reported a missing recording. [NativeFrame.cs](SignalTV-v3-WebView2/NativeFrame.cs) now supplies both dimensions and preserves the aspect ratio. Pause allows up to three seconds for the first frame and reports frame capture failures separately. Six Windows tests cover the size boundary through 4K. A muted 1,920-pixel-wide PRO TV HD test reproduced the failure before the fix. After the fix, Pause saved the broadcast position, Resume requested the same offset and the HD archive played.
 
 ## Decisions worth preserving
 
@@ -73,7 +92,7 @@ For diagnostics, check `playback-health.log` and its rotation `playback-health.l
 
 1. Start with the [build and test instructions](README.md#build-from-source). Use Windows x64, PowerShell 7, the .NET 10 SDK, Node.js and Inno Setup 6. Both editions build from the same WPF source. A clean build downloads dependencies.
 2. Set the version in [SignalTV.csproj](SignalTV-v3-WebView2/SignalTV.csproj) and [OnlineSetup.iss](SignalTV-v3-WebView2/OnlineSetup.iss). Update the README and this history. For local-only previews, record the result before discarding the build.
-3. Run the .NET suite, both JavaScript suites and [UpdateHelper.Tests.ps1](SignalTV-v3-WebView2-Tests/UpdateHelper.Tests.ps1). The 1.1.9 baseline passed 330 .NET checks and five updater scenarios, including a changed package during retry and a persistent lock.
+3. Run the .NET suite, both JavaScript suites and [UpdateHelper.Tests.ps1](SignalTV-v3-WebView2-Tests/UpdateHelper.Tests.ps1). The 1.1.10 baseline includes 355 .NET checks and five updater scenarios, including a changed package during retry and a persistent lock.
 4. Build the standalone EXE and online installer. Test the installer in an isolated folder and run each resulting app with `--check-bundle`. For an updater change, test the old-to-new handoff separately from opening the new build directly.
 5. Package only tracked source from the tested commit. Upload `DinboxTV.exe`, `DinboxTV-OnlineSetup.exe`, the versioned source ZIP and `SHA256SUMS.txt` to a draft. Verify asset sizes, digests and the target commit before publishing a stable `vMAJOR.MINOR.PATCH` tag. Confirm GitHub’s latest-release endpoint returns that tag.
 6. Keep private diagnostics and account-specific reports out of Git. Playback logs can reveal viewing times and channels. Strip credentials, session data, device identifiers and signed media links from any public issue or test fixture. Keep published version tags and checksums unchanged when adding later documentation.

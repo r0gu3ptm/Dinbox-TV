@@ -4,11 +4,15 @@ An independent Windows x64 client for Dinbox subscribers. Sign in through the Di
 
 See the [project history](PROJECT_HISTORY.md) for release milestones, playback fixes, test results and the release checklist.
 
-## Dinbox TV 1.1.9 for Windows x64
+## Dinbox TV 1.1.10 for Windows x64
 
-[Version 1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) fixes a standalone update failure caused by temporary Windows file locks. The updater waits and retries, verifying the download again before each attempt.
+[Version 1.1.10](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10) brings the Dinbox portal’s TV categories to the guide and full-screen channel list. Both editions also fix Pause in wide windows and keep the video centred on black when you resize the window.
 
-**Updating from an older standalone version** — If the old app reopens after an update attempt, close it and download the [1.1.9 standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.9/DinboxTV.exe). Use the new file going forward. Your local settings and favourites stay with your Windows account.
+Choose **All categories** to filter the guide and full-screen list together. **All channels** clears filters in the current view and restores the full subscribed lineup. When a known channel is missing from every portal group, the app can include it locally in an existing category. Dinbox’s own assignments take priority on refresh.
+
+The online installer checks the sign-in screen, logos, included VLC player, decoders and WebView2 before installing files. Setup offers to open the app when it finishes. Neither edition requires a separate VLC installation.
+
+**Updating from an older standalone version** — If the old app reopens after an update attempt, close it and download the [1.1.10 standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.10/DinboxTV.exe). Use the new file going forward. Your local settings and favourites stay with your Windows account.
 
 ## Live TV and archive recovery
 

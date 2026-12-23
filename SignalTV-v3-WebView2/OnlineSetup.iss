@@ -6,7 +6,7 @@
 [Setup]
 AppId=DinboxTV.Online.x64
 AppName=Dinbox TV
-AppVersion=1.1.9
+AppVersion=1.1.10
 AppVerName=Dinbox TV
 AppPublisher=Dinbox TV
 DefaultDirName={localappdata}\Programs\Dinbox TV
@@ -36,7 +36,7 @@ SetupLogging=no
 [Messages]
 WelcomeLabel1=Install Dinbox TV
 WelcomeLabel2=Watch live TV and browse the programme guide in one window.%n%nSetup downloads the video player and any missing Microsoft runtimes over HTTPS. It checks each download before installation.%n%nYour existing Dinbox TV profile and favourites will be preserved. Close Dinbox TV before installing.
-FinishedLabel=Dinbox TV is ready to use. Open it from the Start menu and sign in with your Dinbox account if prompted.
+FinishedLabel=Dinbox TV passed its startup and playback component checks. You can open it now or later from the Start menu. You do not need to install VLC separately.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked; Check: not IsPortable
@@ -49,16 +49,16 @@ Source: "{#AppFiles}\runtimes\win-x64\native\WebView2Loader.dll"; DestDir: "{app
 Source: "{#AppFiles}\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "Assets\WebPlayback\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "OnlineSetup\*.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
-Source: "{tmp}\build\x64\*"; DestDir: "{app}\Player"; Excludes: "include\*,*.lib"; Flags: external recursesubdirs ignoreversion
+Source: "{tmp}\Player\*"; DestDir: "{app}\Player"; Excludes: "include\*,*.lib"; Flags: external recursesubdirs ignoreversion
 Source: "{tmp}\Runtime\*"; DestDir: "{app}\Runtime"; Flags: external recursesubdirs ignoreversion; Check: NeedDotNet
-Source: "{tmp}\{#EdgeFolder}\*"; DestDir: "{app}\Browser"; Flags: external recursesubdirs ignoreversion; Check: NeedEdge
+Source: "{tmp}\Browser\*"; DestDir: "{app}\Browser"; Flags: external recursesubdirs ignoreversion; Check: NeedEdge
 
 [Icons]
 Name: "{userprograms}\Dinbox TV"; Filename: "{app}\DinboxTV.exe"; WorkingDir: "{app}"; Check: not IsPortable
 Name: "{userdesktop}\Dinbox TV"; Filename: "{app}\DinboxTV.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
-Filename: "{app}\DinboxTV.exe"; Description: "Open Dinbox TV"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsPortable
+Filename: "{app}\DinboxTV.exe"; Description: "Open Dinbox TV"; Flags: nowait postinstall skipifsilent; Check: not IsPortable
 
 [Code]
 var
@@ -79,6 +79,39 @@ end;
 function NeedEdge: Boolean;
 begin
   Result := LocalEdge;
+end;
+
+procedure CheckStagedApp;
+var
+  Code: Integer;
+  Reason: String;
+begin
+  { Run the packaged app with the staged runtimes before touching an existing install. }
+  ExtractTemporaryFile('DinboxTV.exe');
+  ExtractTemporaryFile('DinboxTV.dll');
+  ExtractTemporaryFile('DinboxTV.deps.json');
+  ExtractTemporaryFile('DinboxTV.runtimeconfig.json');
+  ExtractTemporaryFile('Microsoft.Web.WebView2.Core.dll');
+  ExtractTemporaryFile('Microsoft.Web.WebView2.Wpf.dll');
+  ExtractTemporaryFile('Microsoft.Web.WebView2.WinForms.dll');
+  ExtractTemporaryFile('WebView2Loader.dll');
+  if not Exec(ExpandConstant('{tmp}\DinboxTV.exe'), '--check-bundle', ExpandConstant('{tmp}'),
+              SW_HIDE, ewWaitUntilTerminated, Code) then
+    RaiseException('Windows could not start Dinbox TV. ' + SysErrorMessage(Code) +
+      ' (Windows error ' + IntToStr(Code) + ').');
+  Log('Bundle check exit code ' + IntToStr(Code));
+  case Code of
+    0: exit;
+    9: Reason := 'The sign-in screen did not open correctly.';
+    10: Reason := 'The channel logos could not be loaded.';
+    11: Reason := 'The included VLC player or a decoder is missing or could not start. A separate VLC installation is not required.';
+    12..15: Reason := 'The Microsoft Edge WebView2 browser could not open a local test page.';
+    16: Reason := 'Dinbox TV took too long to start.';
+  else
+    Reason := 'Dinbox TV could not start. Check the Microsoft .NET 10 Desktop Runtime for x64.';
+  end;
+  RaiseException(Reason + ' (Startup check ' + IntToStr(Code) + ').' + #13#10 +
+    'Please run setup again or use the standalone edition. If this continues, report the check number.');
 end;
 
 function HasDesktop: Boolean;
@@ -185,23 +218,30 @@ begin
   try
     try
       Unpacking.SetText('Preparing the VideoLAN player...', '');
-      Unpacking.SetProgress(0, 3);
-      ExtractPackage('tar.exe', '-xf VideoLAN.zip build/x64', 'build\x64\libvlc.dll');
-      if not FileExists(ExpandConstant('{tmp}\build\x64\plugins\codec\libavcodec_plugin.dll')) then
-        RaiseException('Missing video decoder.');
-      Unpacking.SetProgress(1, 3);
+      Unpacking.SetProgress(0, 4);
+      ForceDirectories(ExpandConstant('{tmp}\Player'));
+      ExtractPackage('tar.exe', '-xf VideoLAN.zip -C Player --strip-components 2 build/x64', 'Player\libvlc.dll');
+      Unpacking.SetProgress(1, 4);
       if LocalNet then begin
         Unpacking.SetText('Preparing .NET Desktop...', '');
         ForceDirectories(ExpandConstant('{tmp}\Runtime'));
         ExtractPackage('tar.exe', '-xf NetRuntime.zip -C Runtime', 'Runtime\host\fxr\{#NetVersion}\hostfxr.dll');
         ExtractPackage('tar.exe', '-xf WindowsDesktop.zip -C Runtime', 'Runtime\shared\Microsoft.WindowsDesktop.App\{#NetVersion}\PresentationFramework.dll');
       end;
-      Unpacking.SetProgress(2, 3);
+      Unpacking.SetProgress(2, 4);
       if LocalEdge then begin
         Unpacking.SetText('Preparing Microsoft Edge WebView2...', '');
+        if DirExists(ExpandConstant('{tmp}\Browser')) and
+           not RenameFile(ExpandConstant('{tmp}\Browser'), ExpandConstant('{tmp}\{#EdgeFolder}')) then
+          RaiseException('WebView2 is still in use. Close setup and try again.');
         ExtractPackage('expand.exe', 'WebView2.cab -F:* .', '{#EdgeFolder}\msedgewebview2.exe');
+        if not RenameFile(ExpandConstant('{tmp}\{#EdgeFolder}'), ExpandConstant('{tmp}\Browser')) then
+          RaiseException('Could not prepare the WebView2 browser. Please run setup again.');
       end;
-      Unpacking.SetProgress(3, 3);
+      Unpacking.SetProgress(3, 4);
+      Unpacking.SetText('Checking the sign-in screen, video player and browser...', '');
+      CheckStagedApp;
+      Unpacking.SetProgress(4, 4);
       Prepared := True;
     except
       Result := GetExceptionMessage;
