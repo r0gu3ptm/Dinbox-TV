@@ -1,6 +1,6 @@
 # Dinbox TV project history
 
-This is a maintainer’s guide to the Windows client through [1.1.10 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10), released 23 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
+This is a maintainer’s guide to the Windows client through [1.1.11 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.11), released 29 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
 
 ## Where the project started
 
@@ -34,6 +34,13 @@ Linked versions are GitHub releases. Local milestones are reconstructed from dev
 | [1.1.8](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.8) | Local preview, then stable · 20 Dec | Extended recovery to all eligible live stations, handled clock offsets and long recordings, and exposed recovery status in **Stats**. |
 | [1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) | Local preview, then stable · 20 Dec | Fixed standalone replacement failures caused by temporary Windows file locks. Added bounded retries, repeat verification, updater diagnostics and five Windows regression tests. |
 | [1.1.10](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10) | Local preview, then stable · 23 Dec | Added the portal’s TV categories to both channel lists and local assignments for 21 known gaps. Fixed Pause in wide windows, centred video on black and added startup checks to online setup. |
+| [1.1.11](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.11) | Local preview, then stable · 29 Dec | Fitted the startup window to the monitor work area and adapted guide and player controls for smaller screens. |
+
+### Laptop displays in 1.1.11
+
+On laptops the original 1280 × 820 window could extend beyond the screen at startup. [WindowPlacement.cs](SignalTV-v3-WebView2/WindowPlacement.cs) uses the monitor's working area, including the taskbar offset, and adjusts the minimum window dimensions for Windows display scaling. The guide uses compact spacing on smaller screens. The WPF controls can shrink independently of the video and portal.
+
+Placement tests cover nine combinations of resolution, scaling and monitor position, including 1366 × 768 at 100%, 125% and 150%. The preview also passed hidden WPF layout checks at nine window sizes and a test with an oversized window on a secondary monitor. These checks used simulated laptop dimensions.
 
 ### Online and standalone editions in 1.1.10
 

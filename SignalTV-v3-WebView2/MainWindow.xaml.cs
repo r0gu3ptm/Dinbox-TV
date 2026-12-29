@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -38,6 +39,52 @@ public partial class MainWindow : Window
     private Programme selected = null!; // Only valid while there is a subscribed catalogue.
     private bool favouritesOnly;
     private double viewportWidth;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var source = (HwndSource)PresentationSource.FromVisual(this);
+        WindowPlacement.FitWindow(this, source.Handle, startup: true);
+        source.AddHook(CheckDisplayChange);
+    }
+
+    private IntPtr CheckDisplayChange(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int displayChanged = 0x007E, dpiChanged = 0x02E0, settingsChanged = 0x001A, setWorkArea = 0x002F;
+        if (message is displayChanged or dpiChanged || message == settingsChanged && wParam == setWorkArea)
+        {
+            // Let Windows finish applying the new monitor bounds before clamping the restored window.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (IsLoaded && beforeFullscreen == null)
+                    WindowPlacement.FitWindow(this, hwnd, startup: false);
+            });
+        }
+        return IntPtr.Zero;
+    }
+
+    private void FitControls(object sender, SizeChangedEventArgs e)
+    {
+        // Scale only the WPF controls that need the space. Keep the native video
+        // and WebView surfaces at the full client resolution.
+        var (width, height) = (e.NewSize.Width, e.NewSize.Height);
+        if (width <= 0 || height <= 0) return;
+        static Transform Fit(double ratio) => ratio >= 1 ? Transform.Identity : new ScaleTransform(ratio, ratio);
+        bool compact = height < 600 || width < 900;
+        GuideBody.Margin = compact ? new Thickness(14, 8, 14, 8) : new Thickness(28, 19, 28, 22);
+        GuideNavigation.Margin = new Thickness(0, 0, 0, compact ? 7 : 15);
+        ProgrammeDetails.Margin = new Thickness(0, 0, 0, compact ? 8 : 16);
+        ProgrammeDetails.Padding = compact ? new Thickness(12, 6, 12, 6) : new Thickness(19, 14, 19, 14);
+        ProgrammeTitle.FontSize = compact ? 22 : 29;
+        ProgrammeDescription.TextWrapping = compact ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        // The guide's header takes 60 units. Reserve enough space below it for
+        // navigation, the programme card, archive controls and scrollable rows.
+        GuideBar.LayoutTransform = UpdatePanel.LayoutTransform = Fit(width / 800);
+        GuideBody.LayoutTransform = Fit(Math.Min(width / 870, Math.Max(0.5, (height - 60) / 410)));
+        LiveSound.MaxWidth = width < 1000 ? 130 : 184;
+        PlayerBar.LayoutTransform = Fit(width / 960);
+        FullscreenControls.LayoutTransform = Fit(width / 1000);
+    }
 
     public MainWindow()
     {

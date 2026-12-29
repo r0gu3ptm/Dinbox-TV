@@ -2,6 +2,10 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
+## Laptop displays in 1.1.11
+
+The window opens centred on its monitor and accounts for Windows scaling and the taskbar. The guide uses compact spacing on short or narrow screens. Resizing or maximising the window adjusts the controls automatically. These changes apply to both Windows editions.
+
 ## Categories and playback in 1.1.10
 
 Open **All categories** beside **TV guide** or in the full-screen channel list. Both menus show the categories from the Dinbox portal’s TV menu in the same order. The app checks the groups together on first use and refreshes them about every five minutes while a category is visible, or when you next open the menu after that interval.

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <Compile Include="../SignalTV-v3-WebView2/WindowPlacement.cs" Link="WindowPlacement.cs" />
     <Compile Include="../SignalTV-v3-WebView2/NativeFrame.cs" Link="NativeFrame.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ProtectedSettings.cs" Link="ProtectedSettings.cs" />
     <Compile Include="../SignalTV-v3-WebView2/ReleaseUpdates.cs" Link="ReleaseUpdates.cs" />

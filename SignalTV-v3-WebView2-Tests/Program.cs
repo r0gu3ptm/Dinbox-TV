@@ -5,6 +5,28 @@ static void Check(bool ok, string test) {
     Console.WriteLine("PASS " + test);
 }
 {
+    foreach (var (w, h, dpi, left, top) in new[] {
+        (1280, 720, 1.0, 0, 0), (1366, 768, 1.0, 0, 0), (1366, 768, 1.25, -1366, 0),
+        (1366, 768, 1.5, 0, 0), (1536, 864, 1.25, 0, 60), (1920, 1080, 1.5, 0, 0),
+        (1920, 1080, 2.0, 0, -1080), (2560, 1600, 2.0, 1920, 0), (3840, 2160, 1.5, 0, 0) })
+    {
+        var work = new System.Drawing.Rectangle(left, top, w, h - (int)(48 * dpi));
+        var preferred = new System.Drawing.Rectangle(0, 0, (int)(1280 * dpi), (int)(820 * dpi));
+        var (fit, minWidth, minHeight) = WindowPlacement.Fit(work, preferred, dpi, startup: true);
+        Check(work.Contains(fit) && minWidth * dpi <= fit.Width && minHeight * dpi <= fit.Height &&
+              Math.Abs((fit.Left - work.Left) - (work.Right - fit.Right)) <= 1 &&
+              Math.Abs((fit.Top - work.Top) - (work.Bottom - fit.Bottom)) <= 1 &&
+              fit.Width == Math.Min(preferred.Width, work.Width - 2 * (int)Math.Round(12 * dpi)) &&
+              fit.Height == Math.Min(preferred.Height, work.Height - 2 * (int)Math.Round(12 * dpi)),
+              $"Window fits the working area at {w}x{h}, {dpi:P0}");
+        var moved = fit;
+        moved.Offset(-w, -h);
+        Check(WindowPlacement.Fit(work, fit, dpi, false).Bounds == fit &&
+              work.Contains(WindowPlacement.Fit(work, moved, dpi, false).Bounds),
+              "Display change recovers an off-screen window and preserves a visible one");
+    }
+}
+{
     [System.Runtime.InteropServices.DllImport("gdi32.dll")]
     static extern bool DeleteObject(IntPtr handle);
     foreach (var (width, height, targetWidth, targetHeight) in new[] {

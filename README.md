@@ -4,7 +4,9 @@ An independent Windows x64 client for Dinbox subscribers. Sign in through the Di
 
 See the [project history](PROJECT_HISTORY.md) for release milestones, playback fixes, test results and the release checklist.
 
-## Dinbox TV 1.1.10 for Windows x64
+## Dinbox TV 1.1.11 for Windows x64
+
+[Version 1.1.11](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.11) centres the window on the display where it opens and fits it inside the space left by the Windows taskbar. On smaller laptop screens or at higher display scaling, the guide uses tighter spacing and the playback controls adjust to the available width. Maximise the window to give the guide more space.
 
 [Version 1.1.10](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10) brings the Dinbox portal’s TV categories to the guide and full-screen channel list. Both editions also fix Pause in wide windows and keep the video centred on black when you resize the window.
 
@@ -12,7 +14,7 @@ Choose **All categories** to filter the guide and full-screen list together. **A
 
 The online installer checks the sign-in screen, logos, included VLC player, decoders and WebView2 before installing files. Setup offers to open the app when it finishes. Neither edition requires a separate VLC installation.
 
-**Updating from an older standalone version** — If the old app reopens after an update attempt, close it and download the [1.1.10 standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.10/DinboxTV.exe). Use the new file going forward. Your local settings and favourites stay with your Windows account.
+**Updating from an older standalone version** — If the old app reopens after an update attempt, close it and download the [1.1.11 standalone EXE](https://github.com/r0gu3ptm/Dinbox-TV/releases/download/v1.1.11/DinboxTV.exe). Use the new file going forward. Your local settings and favourites stay with your Windows account.
 
 ## Live TV and archive recovery
 
