@@ -1,6 +1,6 @@
 # Dinbox TV project history
 
-This is a maintainer’s guide to the Windows client through [1.1.11 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.11), released 29 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
+This is a maintainer’s guide to the Windows client through [1.1.12 Stable](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.12), released 29 December 2026. For installation and controls, see the [README](README.md) and [player guide](SignalTV-v3-WebView2/README.md). The [releases page](https://github.com/r0gu3ptm/Dinbox-TV/releases) is the reference for published binaries.
 
 ## Where the project started
 
@@ -35,6 +35,15 @@ Linked versions are GitHub releases. Local milestones are reconstructed from dev
 | [1.1.9](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.9) | Local preview, then stable · 20 Dec | Fixed standalone replacement failures caused by temporary Windows file locks. Added bounded retries, repeat verification, updater diagnostics and five Windows regression tests. |
 | [1.1.10](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.10) | Local preview, then stable · 23 Dec | Added the portal’s TV categories to both channel lists and local assignments for 21 known gaps. Fixed Pause in wide windows, centred video on black and added startup checks to online setup. |
 | [1.1.11](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.11) | Local preview, then stable · 29 Dec | Fitted the startup window to the monitor work area and adapted guide and player controls for smaller screens. |
+| [1.1.12](https://github.com/r0gu3ptm/Dinbox-TV/releases/tag/v1.1.12) | Local preview, then stable · 29 Dec | Prepared authorised recordings during live pauses and added window pinning, app volume and mute. |
+
+### Live pause and window controls in 1.1.12
+
+[PreparedPause.cs](SignalTV-v3-WebView2/PreparedPause.cs) loads a muted recording at the saved broadcast time while the live picture stays frozen. A quick Resume can wait up to 3.5 seconds for the same request. The prepared player is released after 90 seconds. A new request rechecks the original programme and subscription. If the server rejects the link before the first picture, the app can request a replacement once.
+
+In a muted Digi 24 HD preview test, the first moving frame appeared 142 ms after Resume for a 12-second pause. After a 95-second pause, a fresh request took 3.58 seconds. Both positions were within 0.1 seconds of the saved timestamp. The final series stayed within one programme. A programme change and natural session expiry during pause still need separate confirmation.
+
+[WindowTools.xaml](SignalTV-v3-WebView2/WindowTools.xaml) and [PlayerVolume.cs](SignalTV-v3-WebView2/PlayerVolume.cs) share the window pin and app volume controls across views. Encrypted preferences retain the pin, mute and last audible level. Local checks used silent media to verify reported VLC and WebView2 levels and simulated 12 window sizes.
 
 ### Laptop displays in 1.1.11
 

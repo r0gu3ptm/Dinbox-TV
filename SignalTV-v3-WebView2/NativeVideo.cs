@@ -101,6 +101,7 @@ internal sealed partial class NativeVideo : HwndHost
         libvlc_media_player_set_hwnd(player, surface);
         libvlc_video_set_mouse_input(player, 0);
         libvlc_video_set_key_input(player, 0);
+        ApplyVolume();
         return libvlc_media_player_play(player) == 0;
     }
 
@@ -121,6 +122,7 @@ internal sealed partial class NativeVideo : HwndHost
 
     internal (long Time, int State, uint Width, uint Height) Sample()
     {
+        if (volumePending) ApplyVolume();
         if (player == IntPtr.Zero) return (0, 0, 0, 0);
         libvlc_video_get_size(player, 0, out uint w, out uint h);
         if (w > 0 && h > 0 && dimensions != (w, h))
@@ -177,6 +179,7 @@ internal sealed partial class NativeVideo : HwndHost
         if (player == IntPtr.Zero) return;
         var old = player;
         player = IntPtr.Zero;
+        volumePending = false;
         libvlc_media_player_stop(old);
         libvlc_media_player_release(old);
         libvlc_media_release(activeMedia);

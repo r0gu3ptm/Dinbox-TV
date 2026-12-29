@@ -79,11 +79,19 @@ public partial class MainWindow : Window
         ProgrammeDescription.TextWrapping = compact ? TextWrapping.NoWrap : TextWrapping.Wrap;
         // The guide's header takes 60 units. Reserve enough space below it for
         // navigation, the programme card, archive controls and scrollable rows.
-        GuideBar.LayoutTransform = UpdatePanel.LayoutTransform = Fit(width / 800);
+        GuideBar.LayoutTransform = Fit(width / 850);
+        UpdatePanel.LayoutTransform = Fit(width / 800);
         GuideBody.LayoutTransform = Fit(Math.Min(width / 870, Math.Max(0.5, (height - 60) / 410)));
-        LiveSound.MaxWidth = width < 1000 ? 130 : 184;
-        PlayerBar.LayoutTransform = Fit(width / 960);
-        FullscreenControls.LayoutTransform = Fit(width / 1000);
+        bool twoRows = width < 1170;
+        foreach (var tools in new[] { LiveTools, FullTools })
+        {
+            DockPanel.SetDock(tools, twoRows ? Dock.Bottom : Dock.Right);
+            tools.Margin = twoRows ? new Thickness(0, 7, 0, 0) : new Thickness(8, 0, 0, 0);
+            tools.HorizontalAlignment = twoRows ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        }
+        LiveSound.MaxWidth = FullSound.MaxWidth = width < 1310 ? 130 : 184;
+        PlayerBar.LayoutTransform = Fit(width / 745);
+        FullscreenControls.LayoutTransform = Fit((width - 36) / 740);
     }
 
     public MainWindow()
@@ -105,6 +113,7 @@ public partial class MainWindow : Window
 #endif
         preferences = ViewingPreferences.Load(ViewingPreferences.LocalFile);
         InitializeComponent();
+        SetupWindowTools();
         SetupUpdates();
         ResumeToggle.IsChecked = preferences.ResumeLive;
         Loaded += (_, _) =>
@@ -262,6 +271,8 @@ public partial class MainWindow : Window
         if (dinbox is null)
         {
             dinbox = new DinboxPortal(this) { WebRewind = preferences.WebRewind };
+            ConnectTools(dinbox.PortalTools);
+            dinbox.SetVolume(preferences.OutputVolume);
             dinbox.ReturnLiveRequested += async () => await BackToLiveAsync();
             dinbox.PauseRequested += async () => await ToggleLivePauseAsync();
             dinbox.TimelineRequested += async () => await OpenTimelineAsync();
@@ -482,7 +493,8 @@ public partial class MainWindow : Window
             hideChannelsAt = Environment.TickCount64 + 900;
             return;
         }
-        if (IsActive && (TimelinePopup.IsOpen || FullSound.IsDropDownOpen || FullQuality.IsDropDownOpen))
+        if (IsActive && (TimelinePopup.IsOpen || FullSound.IsDropDownOpen || FullQuality.IsDropDownOpen ||
+            FullWindowTools.IsMouseCaptureWithin))
         {
             hideBarAt = Environment.TickCount64 + 1000;
             return;

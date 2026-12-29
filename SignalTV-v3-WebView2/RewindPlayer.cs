@@ -39,7 +39,7 @@ internal sealed partial class DinboxPortal
         FitBrowser();
     }
 
-    private async Task<bool> OpenRewindAsync(Uri uri)
+    private async Task<bool> OpenRewindAsync(Uri uri, PausePreparation? preparation = null)
     {
         var view = new WebView2 {
             DefaultBackgroundColor = System.Drawing.Color.Black,
@@ -53,14 +53,25 @@ internal sealed partial class DinboxPortal
                 AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required"
             }
         };
-        rewindView = view;
+        bool Current() => preparation == null ? rewindView == view : pausePreparation == preparation && preparation.View == view;
+        if (preparation == null) rewindView = view;
+        else
+        {
+            preparation.View = view;
+            // A hidden WebView2 can defer decoding until it is shown. Keep
+            // it mounted at the corner without taking focus or input.
+            view.Width = view.Height = 1;
+            view.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            view.VerticalAlignment = System.Windows.VerticalAlignment.Top;
+            view.IsHitTestVisible = view.Focusable = false;
+        }
         viewport.Children.Add(view);
         viewport.UpdateLayout();
         FitBrowser();
         try
         {
             await view.EnsureCoreWebView2Async().WaitAsync(TimeSpan.FromSeconds(8));
-            if (rewindView != view) return false;
+            if (!Current()) return false;
             var core = view.CoreWebView2;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.AreDevToolsEnabled = false;
@@ -98,14 +109,19 @@ internal sealed partial class DinboxPortal
                 CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += SupplySegment;
             core.NavigateToString(LibraryText("rewind.html"));
-            if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5)) || rewindView != view) return false;
+            if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5)) || !Current()) return false;
             await core.ExecuteScriptAsync(LibraryText("hls.min.js")).WaitAsync(TimeSpan.FromSeconds(5));
-            if (rewindView != view) return false;
-            var slot = StartOverItem is { } programme ?
-                new { start = programme.Start, end = programme.End, back = backSeconds, resume = resumeAt } : null;
+            if (!Current()) return false;
+            await ApplyWebVolumeAsync(view);
+            if (!Current()) return false;
+            var point = preparation?.Point;
+            var slot = (point?.Item ?? StartOverItem) is { } programme ?
+                new { start = programme.Start, end = programme.End, back = point == null ? backSeconds : 0,
+                    resume = point == null ? resumeAt : point.Timestamp - programme.Start, prepare = point != null } : null;
             var ok = await core.ExecuteScriptAsync("start("+JsonSerializer.Serialize(uri.AbsoluteUri)+","+
                 JsonSerializer.Serialize(slot)+")").WaitAsync(TimeSpan.FromSeconds(4));
-            if (ok != "true" || rewindView != view) return false;
+            if (ok != "true" || !Current()) return false;
+            if (preparation != null) return true;
             Health.Write("decoder-open player=WebView2-Rewind transport=https");
             if (owner.IsActive) view.Focus();
             return true;

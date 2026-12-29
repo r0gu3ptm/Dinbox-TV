@@ -13,6 +13,21 @@ internal sealed class ViewingPreferences
     public Dictionary<string, string> Audio { get; init; } = [];
     public bool WebRewind { get; set; }
     public bool ResumeLive { get; set; } = true;
+    public bool AlwaysOnTop { get; set; }
+    public bool IsMuted { get; set; }
+    private int volume = 100;
+    public int Volume
+    {
+        get => volume;
+        set => volume = Math.Clamp(value, 1, 100);
+    }
+    internal int OutputVolume => IsMuted ? 0 : Volume;
+
+    internal void AdjustVolume(int level)
+    {
+        IsMuted = level <= 0;
+        if (!IsMuted) Volume = level;
+    }
 
     private static bool Valid(string? key) => int.TryParse(key, out int id) && id > 0 && key == id.ToString();
 
@@ -26,7 +41,8 @@ internal sealed class ViewingPreferences
             saved.Favourites.RemoveWhere(k => !Valid(k));
             if (!Valid(saved.LastChannel)) saved.LastChannel = null;
             if (saved.Audio == null) return new ViewingPreferences {
-                Favourites = saved.Favourites, LastChannel = saved.LastChannel, ResumeLive = saved.ResumeLive
+                Favourites = saved.Favourites, LastChannel = saved.LastChannel, ResumeLive = saved.ResumeLive,
+                WebRewind = saved.WebRewind, Volume = saved.Volume, IsMuted = saved.IsMuted, AlwaysOnTop = saved.AlwaysOnTop
             };
             foreach (var key in saved.Audio.Keys.ToArray())
                 if (!Valid(key) || !AudioOption.Valid(saved.Audio[key])) saved.Audio.Remove(key);
@@ -48,6 +64,7 @@ internal sealed class ViewingPreferences
                 LastChannel = Valid(LastChannel) ? LastChannel : null,
                 Audio = Audio.Where(x => Valid(x.Key) && AudioOption.Valid(x.Value)).ToDictionary(),
                 WebRewind = WebRewind,
+                Volume = Volume, IsMuted = IsMuted, AlwaysOnTop = AlwaysOnTop,
                 ResumeLive = ResumeLive
             };
             ProtectedSettings.Write(path, JsonSerializer.SerializeToUtf8Bytes(data));

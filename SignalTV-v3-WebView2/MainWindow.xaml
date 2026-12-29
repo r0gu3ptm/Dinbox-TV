@@ -73,6 +73,7 @@
                         <TextBlock Text="Signed in" Foreground="{StaticResource Accent}" FontSize="12"/>
                     </StackPanel>
                 </Border>
+                <local:WindowTools x:Name="GuideWindowTools" DockPanel.Dock="Right" Margin="0,0,10,0" PinOnly="True"/>
                 <Button x:Name="PortalButton" DockPanel.Dock="Right" Content="Dinbox portal" IsEnabled="False"
                         Style="{StaticResource ControlButton}" Margin="0,0,10,0" Click="OpenPortal"
                         VerticalAlignment="Center"/>
@@ -190,8 +191,11 @@
                     </Canvas>
                 </Grid>
             </Viewbox>
-            <Button x:Name="WelcomeUpdates" Content="Check for updates" Style="{StaticResource ControlButton}"
-                    Click="CheckForUpdate" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="18"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="18">
+                <Button x:Name="WelcomeUpdates" Content="Check for updates" Style="{StaticResource ControlButton}"
+                        Click="CheckForUpdate" Margin="0,0,8,0"/>
+                <local:WindowTools x:Name="WelcomeWindowTools" PinOnly="True"/>
+            </StackPanel>
         </Grid>
         <Border x:Name="PortalHost" Grid.RowSpan="2" Visibility="Hidden" Background="#0E131C"/>
         <TextBlock x:Name="GuideLoading" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center"
@@ -353,10 +357,6 @@
         <DockPanel x:Name="PlayerView" Grid.RowSpan="2" Background="Black" Visibility="Collapsed">
             <Border x:Name="PlayerBar" DockPanel.Dock="Top" Background="#111822" Padding="18,10">
                 <DockPanel>
-                    <Button x:Name="BackButton" Style="{StaticResource ControlButton}" Content="←  TV guide"
-                            Click="ReturnToGuide" ToolTip="Stop playback and return to the guide"/>
-                    <Button x:Name="PlayerUpdate" DockPanel.Dock="Right" Content="Update" Click="ShowPlayerUpdate"
-                            Style="{StaticResource ControlButton}" Visibility="Collapsed" Foreground="{StaticResource Accent}"/>
                     <StackPanel x:Name="LiveTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0">
                         <Button x:Name="LivePause" Style="{StaticResource ControlButton}" Content="Pause"
                                 Margin="0,0,7,0" Click="PauseLive" ToolTip="Pause live TV and resume from Dinbox (Space)"/>
@@ -369,6 +369,11 @@
                         <Button Style="{StaticResource ControlButton}" Content="Stats" Click="ToggleStats"
                                 ToolTip="Playback statistics  ·  Ctrl+I"/>
                     </StackPanel>
+                    <Button x:Name="BackButton" Style="{StaticResource ControlButton}" Content="←  TV guide"
+                            Click="ReturnToGuide" ToolTip="Stop playback and return to the guide"/>
+                    <Button x:Name="PlayerUpdate" DockPanel.Dock="Right" Content="Update" Click="ShowPlayerUpdate"
+                            Style="{StaticResource ControlButton}" Visibility="Collapsed" Margin="7,0,0,0" Foreground="{StaticResource Accent}"/>
+                    <local:WindowTools x:Name="PlayerWindowTools" DockPanel.Dock="Right" Margin="8,0,0,0"/>
                     <TextBlock x:Name="PlaybackMode" Text="●  LIVE" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="20,0,12,0"/>
                     <local:ChannelLogo x:Name="PlayerLogo" Margin="0,0,10,0"/>
@@ -484,10 +489,6 @@
             <Border Background="#111822" Padding="18,10" Width="{Binding ActualWidth, ElementName=PlayerMount}"
                     BorderBrush="#2B384A" BorderThickness="0,0,0,1">
                 <DockPanel x:Name="FullscreenControls">
-                    <Button Style="{StaticResource ControlButton}" Content="←  TV guide" Click="ReturnToGuide"
-                            IsEnabled="{Binding IsEnabled, ElementName=BackButton}"/>
-                    <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="Exit full screen"
-                            Click="ExitFullscreen" ToolTip="Return to windowed playback"/>
                     <StackPanel x:Name="FullTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0">
                         <Button x:Name="FullPause" Style="{StaticResource ControlButton}" Content="Pause"
                                 Margin="0,0,7,0" Click="PauseLive" ToolTip="Pause live TV and resume from Dinbox (Space)"/>
@@ -500,6 +501,11 @@
                         <Button Style="{StaticResource ControlButton}" Content="Stats" Click="ToggleStats"
                                 ToolTip="Playback statistics  ·  Ctrl+I"/>
                     </StackPanel>
+                    <Button Style="{StaticResource ControlButton}" Content="←  TV guide" Click="ReturnToGuide"
+                            IsEnabled="{Binding IsEnabled, ElementName=BackButton}"/>
+                    <Button Style="{StaticResource ControlButton}" DockPanel.Dock="Right" Content="Exit full screen"
+                            Click="ExitFullscreen" ToolTip="Return to windowed playback" Margin="7,0,0,0"/>
+                    <local:WindowTools x:Name="FullWindowTools" DockPanel.Dock="Right" Margin="8,0,0,0"/>
                     <TextBlock Text="{Binding Text, ElementName=PlaybackMode}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="20,0,12,0"/>
                     <local:ChannelLogo DataContext="{Binding DataContext, ElementName=PlayerLogo}" Margin="0,0,10,0"/>

@@ -91,6 +91,8 @@ internal sealed partial class DinboxPortal
                     if (session.native && session.programme && !hlsUrl) {session.startupError=true;return;}
                     if (session.native && hlsUrl) {
                         session.pending = target.href;
+                        if (session.waitForRecording && session.sources === 1)
+                            session.settleUntil = performance.now() + 1500;
                         return;
                     }
                     if (session.renewOnly) { session.rejected = true; return; }
@@ -137,12 +139,28 @@ internal sealed partial class DinboxPortal
                     return {prompt:true};
                 }
                 session.bookmarkAnswered = true;
+                session.bookmarkScreen = app.popupScreen;
                 session.answeredAt = performance.now();
                 options[1].click();
                 // As with a reconnect notice, the portal can leave "popup" as
                 // the current name after closing an empty, unstacked dialog.
                 window[dismissedNotice] = app.popupScreen;
                 return {native:true,sources:0};
+            }
+        }
+        // The stack can empty before the bookmark animation clears its text.
+        // Wait for the portal to finish closing it without clicking again or
+        // using the provisional URL. Other prompts retain their normal checks.
+        if (session.bookmarkAnswered && session.bookmarkScreen === app.popupScreen && !session.supplied &&
+            view === 'player' && channel === session.id && Number(screen.getProgram()?.id) === session.programme &&
+            display.getCurrentPopupScreenName() === 'popup' && display.getLengthOfPopupHistory?.() === 0) {
+            const box = app.popupScreen?.getSelfObject?.();
+            if (box && !box.querySelector('input,textarea,[contenteditable=true]') &&
+                box.innerText.includes('Continue watching') && box.innerText.includes('Start from the beginning')) {
+                if (app.popupScreen.popupMessageElement?.textContent?.trim() === '' &&
+                    app.popupScreen.popupHeaderElement?.textContent?.trim() === '')
+                    window[dismissedNotice] = app.popupScreen;
+                else if (performance.now() - session.answeredAt < 2000) return {native:true,sources:0};
             }
         }
         const playing = view === 'player' && channel === session.id && (session.programme ?
@@ -172,10 +190,14 @@ internal sealed partial class DinboxPortal
         }
         session.menuLoss = false;
         if (session.native) {
+            // A bookmark can produce a provisional link just before Dinbox
+            // supplies the full recording. Keep checking for its prompt above.
+            if (session.waitForRecording && session.sources === 1 && session.pending &&
+                performance.now() < session.settleUntil) return {native:true,sources:0};
             const pending = session.pending;
             if (pending) session.supplied = true;
             session.pending = null;
-            return {native:true, pending, notice, sources:session.sources,
+            return {native:true, pending, notice, sources:session.sources, preparation:session.preparation || 0,
                 renewal:!!session.renewOnly, rejected:!!session.rejected};
         }
         const v = app.device.hls?.media || document.querySelector('video');
@@ -230,11 +252,10 @@ internal sealed partial class DinboxPortal
         int media = 0, int status = 0, int videoError = 0, bool ended = false, bool startupError = false,
         bool expired = false, bool pin = false, bool renewal = false, bool rejected = false,
         uint width = 0, uint height = 0, int? lost = null,
-        int selected = -1, WebAudio[]? audio = null);
+        int selected = -1, WebAudio[]? audio = null, int preparation = 0);
     private sealed record WebAudio(int id, string label, string lang);
 
-    // Mirror the browser player's stream-ready notification only after
-    // the external decoder has produced a picture and advanced its clock.
+    // Report a moving picture or a decoded, deliberately paused recording.
     private const string NativeReady = """
         const live = window[Symbol.for('SignalTV.live')];
         if (!live?.native || live.id !== id || live.sources !== sourceNumber ||
@@ -243,7 +264,10 @@ internal sealed partial class DinboxPortal
             (live.programme ? app.player.getMode() !== app.player.MODE_TVARCHIVE ||
                 Number(screen.getProgram()?.id) !== live.programme : app.player.getMode() !== app.player.MODE_LIVETV) ||
             typeof app.device.onStreamInfoReady !== 'function') return false;
-        app.device.onStreamInfoReady();
+        if (live.readySource !== sourceNumber) {
+            app.device.onStreamInfoReady();
+            live.readySource = sourceNumber;
+        }
         return true;
         """;
     private const string RetuneLive = """
@@ -288,6 +312,7 @@ internal sealed partial class DinboxPortal
         if (closed || !inPlayer || currentReplay != null || recovery == null || service.ToString() != key || previousPosition <= 0 ||
             IndependentSample() is not { State: 2 or 3 or 4, Width: > 0, Time: > 0 } info) return false;
         recovery.Links.Cancel();
+        DiscardPause("refresh");
         nativeMode = NativeMode.Refreshing;
         AuthStatus = "Refreshing in background";
         refreshPosition = info.Time;
@@ -364,6 +389,8 @@ internal sealed partial class DinboxPortal
         nativeMode = NativeMode.Portal;
         if (recovery != null) Health.Write($"monitor-stopped reason={reason}");
         recovery = null;
+        resumeStartup = null;
+        DiscardPause("stopped");
         PausedPoint = null;
         heldLive = null;
         StartOverItem = null;
@@ -391,6 +418,7 @@ internal sealed partial class DinboxPortal
         if (nativeVideo == null)
         {
             nativeVideo = new NativeVideo();
+            nativeVideo.SetVolume(outputVolume);
             FitBrowser();
             nativeVideo.DoubleClicked += () => ToggleNativeFullscreen?.Invoke();
             viewport.Children.Add(nativeVideo);
@@ -549,7 +577,12 @@ internal sealed partial class DinboxPortal
                             bool duplicateSource = LivePaused || current is { } infoNow &&
                                 watch.KeepNativeDecoder(Environment.TickCount64, infoNow.State,
                                     infoNow.Width > 0 && infoNow.Time > previousPosition);
-                            if (renewing != null || sample.renewal)
+                            if (LivePaused && sample.preparation != 0)
+                            {
+                                renewing = null;
+                                WarmPause(sample.preparation, sample.pending);
+                            }
+                            else if (renewing != null || sample.renewal)
                             {
                                 // A late renewal is still a candidate, never a decoder restart.
                                 watch.Links.Cancel();
@@ -594,6 +627,7 @@ internal sealed partial class DinboxPortal
                     bool firstPicture = !confirmed && !failed && !paused && position > previousPosition && previousPosition > 0;
                     if (firstPicture)
                     {
+                        resumeStartup = null;
                         confirmed = true;
                         VideoStarted?.Invoke(service.ToString());
                     }
@@ -650,6 +684,10 @@ internal sealed partial class DinboxPortal
                         Health.Write($"start-over-ended http={rewind?.status ?? 0} confirmed={confirmed}");
                         if (!confirmed && !IndependentVideo && !RefreshingWithVideo)
                         {
+                            if (resumeStartup == watch && rewind?.status is 401 or 403 or 410)
+                            {
+                                if (await RefreshResumeAsync(watch) || recovery != watch) return;
+                            }
                             await TryPortalRecordingAsync(watch);
                             return;
                         }
@@ -760,12 +798,13 @@ internal sealed partial class DinboxPortal
                         Health.Write($"retune-request accepted={awaitingSource} attempt={watch.Attempts}");
                     }
                 }
-                else if (json == "null" && Environment.TickCount64 - watch.Started > 3000)
+                else if (json == "null" && !LivePaused && Environment.TickCount64 - watch.Started > 3000)
                 {
                     StopMonitoring("portal-player-gone");
                     return;
                 }
-                await Task.Delay(watch.Attempts > 0 && !watch.Exhausted ? 450 : 900);
+                await Task.Delay(pausePreparation is { View: null } ? 150 :
+                    watch.Attempts > 0 && !watch.Exhausted ? 450 : 900);
             }
         }
         catch (Exception error)

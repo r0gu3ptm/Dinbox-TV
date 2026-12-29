@@ -11,6 +11,7 @@ namespace SignalTV;
 internal sealed partial class DinboxPortal : DockPanel, IDisposable
 {
     private readonly Window owner;
+    internal WindowTools PortalTools { get; } = new() { Margin = new Thickness(10,6,0,0) };
     private readonly WebView2 browser = new();
     private readonly Border portalMount = new();
     private readonly Grid viewport = new() { Background = Brushes.Black, ClipToBounds = true };
@@ -114,7 +115,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         DockPanel.SetDock(actions, Dock.Right);
         actions.VerticalAlignment = VerticalAlignment.Center;
-        bar.SizeChanged += (_, e) => DockPanel.SetDock(actions, e.NewSize.Width < 960 ? Dock.Bottom : Dock.Right);
+        bar.SizeChanged += (_, e) => DockPanel.SetDock(actions, e.NewSize.Width < 1080 ? Dock.Bottom : Dock.Right);
         bar.Children.Add(actions);
         foreach (var button in new[] { guide, reload, other })
         {
@@ -122,6 +123,7 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
             button.Margin = new Thickness(10, 6, 0, 0);
             actions.Children.Add(button);
         }
+        actions.Children.Add(PortalTools);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         origin.Foreground = (Brush)owner.FindResource("Accent");
         text.Children.Add(origin);
@@ -448,6 +450,11 @@ internal sealed partial class DinboxPortal : DockPanel, IDisposable
             await browser.EnsureCoreWebView2Async();
             if (closed) return;
             var core = browser.CoreWebView2;
+            core.IsMuted = outputVolume == 0;
+            core.DOMContentLoaded += (_, _) =>
+            {
+                if (!closed && template) _ = ApplyWebVolumeAsync(browser);
+            };
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;

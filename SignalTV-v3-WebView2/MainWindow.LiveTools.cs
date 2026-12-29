@@ -29,7 +29,8 @@ public partial class MainWindow
             if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && liveTimer.IsEnabled &&
                 !ChannelPanel.IsOpen && !TimelinePopup.IsOpen && watchingProgramme == null &&
                 (LivePause.IsVisible || beforeFullscreen.HasValue && LivePause.Visibility == Visibility.Visible) &&
-                e.OriginalSource is not (ComboBox or TextBox))
+                e.OriginalSource is not (ComboBox or TextBox) && !PlayerWindowTools.IsKeyboardFocusWithin &&
+                !FullWindowTools.IsKeyboardFocusWithin)
             {
                 e.Handled = true;
                 if (!e.IsRepeat) await ToggleLivePauseAsync();

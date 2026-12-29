@@ -2,6 +2,18 @@
 
 This is the independent Windows app previously called Signal TV. It continues to use the same local profile, device ID and favourites. The original project name and internal storage paths are retained for compatibility.
 
+## Window and sound controls in 1.1.12
+
+Click the pin to keep Dinbox TV above other windows. The pin turns mint green when enabled. Click it again to return to normal.
+
+Drag the volume slider or scroll over it to adjust Dinbox TV. Click the speaker to mute or restore the last audible level. In full screen, move the pointer to the top edge to reach these controls. Live TV, replay and the portal share one volume level. Windows master volume remains unchanged. The app saves the pin, volume and mute settings with your encrypted viewing preferences.
+
+## Faster live Resume in 1.1.12
+
+When you pause a live channel with a confirmed Dinbox recording, the app freezes the picture and loads a short section of that recording in a muted player. This uses some data during the pause. **Resume** checks that the channel, programme and buffered position still match before switching to the prepared player.
+
+If the recording is still loading, its link has expired, the programme has changed or the portal has refreshed, the app requests the original programme again at the saved position. The prepared player is released after 90 seconds. The pause point remains available while Dinbox still offers the recording. Channels without broadcast timestamps use an estimated position.
+
 ## Laptop displays in 1.1.11
 
 The window opens centred on its monitor and accounts for Windows scaling and the taskbar. The guide uses compact spacing on short or narrow screens. Resizing or maximising the window adjusts the controls automatically. These changes apply to both Windows editions.

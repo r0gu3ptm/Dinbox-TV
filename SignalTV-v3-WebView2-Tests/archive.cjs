@@ -3,6 +3,28 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, '../SignalTV-v3-WebView2', name), 'utf8');
+{
+    const js=read('PlayerVolume.cs').split('ExecuteScriptAsync($$"""')[1].split('"""')[0];
+    class Media { constructor(){this.volume=1;this.muted=true} }
+    const video=new Media(), audio=new Media(), handlers={};
+    const document={
+        querySelectorAll:()=>[video],
+        addEventListener:(name,handler)=>{assert.equal(handlers[name],undefined);handlers[name]=handler}
+    };
+    const set=n=>new Function('document','HTMLMediaElement',js.replace('{{outputVolume}}',String(n)))(document,Media);
+    set(37);
+    assert.equal(video.volume,0.37);
+    assert.equal(video.muted,true);
+    set(0);
+    handlers.play({target:audio});
+    assert.equal(audio.volume,0);
+    set(61);
+    handlers.loadedmetadata({target:audio});
+    assert.equal(audio.volume,0.61);
+    assert.equal(video.volume,0.61);
+    assert.equal(video.muted,true);
+    console.log('PASS app volume follows media changes and never unmutes a prepared recording');
+}
 const archive = read('ArchivePlayer.cs');
 const portal = read('DinboxPortal.cs');
 const helper = portal.slice(portal.indexOf('const dismissedNotice'), portal.indexOf('{{command}}'));
@@ -135,8 +157,15 @@ function bookmark({id=84, depth=1, input=false, first='Continue watching', promp
         const closing=readLive(app,display,screen,win,{});
         assert.equal(closing.prompt,undefined);
         assert.equal(session.pending,'recording');
+        app.popupScreen.popupMessageElement={textContent:prompt};
+        app.popupScreen.popupHeaderElement={textContent:''};
+        display.getLengthOfPopupHistory=()=>0;
+        assert.equal(readLive(app,display,screen,win,{}).prompt,undefined);
+        assert.equal(session.pending,'recording');
+        display.getLengthOfPopupHistory=()=>depth;
         session.answeredAt-=2100;
         assert.equal(readLive(app,display,screen,win,{}).prompt,true);
+        delete win[Symbol.for('SignalTV.dismissedReconnect')];
         // Only a dismissed, empty and unstacked bookmark may leave its name behind.
         app.popupScreen.popupMessageElement={textContent:''};
         app.popupScreen.popupHeaderElement={textContent:''};
@@ -244,6 +273,7 @@ function started({native=true,id=5,source=2,mode=1,programme=0,notice='',view='p
     const screen={getChannel:()=>({id:5}),getProgram:()=>({id:84})};
     const win={[Symbol.for('SignalTV.live')]:{native,id:5,sources:2,programme}};
     nativeReady(app,display,screen,win,id,source);
+    nativeReady(app,display,screen,win,id,source);
     return events;
 }
 assert.equal(started(),1);
@@ -300,6 +330,25 @@ function liveRoute({vlc=true,source='https://media.example.test/live.m3u8?signed
     assert.equal(flow.urls.length,3);
     console.log('PASS independent archive player requires the selected station, mode and programme');
 }
+for (const replacement of [false,true]) {
+    const {session,context}=liveRoute();
+    const [app,,screen]=context;
+    Object.assign(session,{programme:81,sources:0,pending:null,preparation:8,waitForRecording:true});
+    app.player.MODE_TVARCHIVE=2;
+    app.player.getMode=()=>2;
+    screen.getProgram=()=>({id:81});
+    const first='https://media.example.test/first.m3u8', last='https://media.example.test/last.m3u8';
+    app.device.play(first);
+    assert.equal(readLive(...context).pending,undefined);
+    assert.equal(session.pending,first);
+    if(replacement)app.device.play(last);
+    else session.settleUntil=0;
+    const result=readLive(...context);
+    assert.equal(result.preparation,8);
+    assert.equal(result.pending,replacement?last:first);
+    assert.equal(readLive(...context).pending,null);
+}
+console.log('PASS paused programme waits for a replacement link or accepts the only link after settling');
 {
     const retryLink = new Function(...args, 'sourceNumber',helper+script('RetryLink'));
     function waiting(){
@@ -360,7 +409,7 @@ console.log('PASS live HLS prefers the independent decoder, with secure browser 
     const win = {}, messages=[];
     const chrome={webview:{postMessage:m=>messages.push(m)}};
     const api = new Function('chrome','window','document','setInterval','setTimeout','clearTimeout','Date',
-        script + '\nreturn {jump,limits,paint,seekTo,endPosition,freezeLive,clockAt:d=>h={playingDate:d},programme:item=>slot=item};')(
+        script + '\nreturn {jump,limits,paint,seekTo,endPosition,freezeLive,preparedState,playPrepared,clockAt:d=>h={playingDate:d},programme:item=>slot=item,http:code=>status=code};')(
             chrome,win,document,()=>{},()=>{},()=>{},{now:()=>5000000});
     const invoke = code => win.onkeydown({code,preventDefault(){}});
     assert.equal(api.limits(),null);
@@ -401,4 +450,56 @@ console.log('PASS live HLS prefers the independent decoder, with secure browser 
     assert.equal(messages.pop(),'ended');
     assert.equal(api.endPosition(),3200);
     console.log('PASS server rewind, EPG bounds, recording limits, pause, live return and recording end');
+    api.programme({start:1400,end:6000,prepare:true,resume:3000.25});
+    Object.assign(video,{ended:false,paused:true,videoWidth:1920,currentTime:3000.25,readyState:3,
+        buffered:{length:1,start:()=>2998,end:()=>3007}});
+    const config={};
+    api.clockAt(null).config=config;
+    assert.equal(api.preparedState(),'ready');
+    api.http(403);
+    assert.equal(api.playPrepared(),false);
+    assert.equal(video.paused,true);
+    api.http(0);
+    for(const [key,value] of Object.entries({ended:true,error:{},seeking:true,readyState:1,videoWidth:0,
+        paused:false,currentTime:3001,duration:3002,buffered:{length:0}})){
+        const original=video[key];
+        video[key]=value;
+        assert.equal(api.playPrepared(),false,key);
+        video[key]=original;
+    }
+    assert.equal(api.playPrepared(),true);
+    assert.equal(video.paused,false);
+    assert.equal(config.maxBufferLength,30);
+    assert.equal(api.playPrepared(),false);
+    console.log('PASS silent preloaded replay requires the exact buffered position and can only resume once');
+}
+{
+    const script=read('Assets/WebPlayback/rewind.html').split('<script>')[1].split('</script>')[0];
+    for(const prepare of [true,false]){
+        let plays=0;
+        const video={autoplay:true,muted:false,duration:4000,play(){plays++;return Promise.resolve()}};
+        const elements={};
+        const document={querySelector:()=>video,getElementById:id=>elements[id]??={style:{}},
+            body:{classList:{add(){},remove(){}}}};
+        class Hls{
+            static isSupported(){return true}
+            static Events={LEVEL_LOADED:'level',MANIFEST_PARSED:'manifest'};
+            once(_,fn){this.level=fn}
+            on(event,fn){if(event==='manifest')this.manifest=fn}
+            attachMedia(){}
+            loadSource(){
+                this.manifest?.();
+                this.level(null,{details:{fragments:[{programDateTime:1398500}]}});
+                video.onloadedmetadata();
+            }
+        }
+        const start=new Function('window','document','Hls','setInterval','setTimeout','clearTimeout',
+            script+'\nreturn start;')({Hls},document,Hls,()=>{},()=>{},()=>{});
+        assert.equal(start('https://media.example.test/archive.m3u8',{start:1400,end:6000,resume:287.25,prepare}),true);
+        assert.equal(video.currentTime,288.75);
+        assert.equal(video.autoplay,!prepare);
+        assert.equal(video.muted,prepare);
+        assert.equal(plays,prepare?0:1);
+    }
+    console.log('PASS only prepared replay disables autoplay and mutes, both paths account for programme lead-in');
 }

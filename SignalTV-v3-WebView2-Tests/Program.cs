@@ -364,6 +364,11 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
     try
     {
         var prefs = ViewingPreferences.Load(file);
+        Check(!prefs.AlwaysOnTop && !prefs.IsMuted && prefs.OutputVolume == 100, "first launch retains normal window and full app volume");
+        prefs.AlwaysOnTop = true;
+        prefs.AdjustVolume(38);
+        prefs.AdjustVolume(0);
+        Check(prefs.OutputVolume == 0 && prefs.Volume == 38, "mute preserves the last audible level");
         Channel station = new("7", "Station", "TV", "S", "#fff", [], "45");
         prefs.Favourites.UnionWith(["45", "mock:01", "48"]);
         prefs.LastChannel = "45";
@@ -375,6 +380,12 @@ const string route = "/api/tvmiddleware/api/v2/channel/list/";
         Check(ViewingPreferences.Load(file).Audio is {Count:1} entries && entries["45"] == "eng:1",
             "only valid per-station language and ordinal preferences survive restart");
         prefs = ViewingPreferences.Load(file);
+        Check(prefs.AlwaysOnTop && prefs.IsMuted && prefs.OutputVolume == 0 && prefs.Volume == 38,
+            "pin, mute and volume survive encrypted profile reload");
+        prefs.AdjustVolume(38);
+        Check(!prefs.IsMuted && prefs.OutputVolume == 38, "slider restores audio from mute");
+        prefs.AdjustVolume(175);
+        Check(prefs.OutputVolume == 100, "app volume never boosts over 100 percent");
         Check(prefs.WebRewind,"WebView2 rewind choice survives restart");
         Check(prefs.Favourites.SetEquals(["45","48"]) && prefs.ResumeTarget([station]) == station,
             "restore real favourites and last channel by service ID");

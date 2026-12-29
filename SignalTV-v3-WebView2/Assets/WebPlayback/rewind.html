@@ -92,15 +92,35 @@ v.onplaying=show;
 function endPosition(){return slot&&v.ended?Math.max(0,v.currentTime-base):null}
 v.onended=()=>{show();if(slot)chrome.webview.postMessage('ended')};
 setInterval(paint,400);
+// The paused live picture stays on screen while a second, silent player
+// seeks into the authorised recording. Never unpause a clamped seek.
+function preparedState(){
+    if(!slot?.prepare||fatal||v.error||v.ended||status>=400)return 'failed';
+    if(v.seeking||v.readyState<3||!v.videoWidth||!v.paused)return 'waiting';
+    const target=base+slot.resume;
+    if(Math.abs(v.currentTime-target)>0.1||v.duration-target<8)return 'failed';
+    for(let i=0;i<v.buffered.length;i++)
+        if(v.buffered.start(i)<=target+0.05 && v.buffered.end(i)>=target+2)return 'ready';
+    return 'waiting';
+}
+function playPrepared(){
+    if(preparedState()!=='ready')return false;
+    slot.prepare=false;
+    h.config.maxBufferLength=30;
+    h.config.maxMaxBufferLength=60;
+    v.play().catch(()=>{fatal=true});
+    return true;
+}
 function start(source,programme){
     if(!window.Hls?.isSupported())return false;
     slot=programme;
+    if(slot?.prepare){v.autoplay=false;v.muted=true}
     $('timeline').hidden=!!slot;
     for(const id of ['seek','pos','live'])$(id).hidden=!slot;
     $('bar').style.width=slot?'':'auto';
     const offset=slot?.back?Math.max(0,Math.min(Date.now()/1000,slot.end)-slot.start-slot.back):(slot?.resume||0);
-    h=new Hls({enableWorker:false,enableSoftwareAES:false,backBufferLength:20,maxBufferLength:30,
-        maxMaxBufferLength:60,liveDurationInfinity:!slot,startPosition:slot?offset:-1,
+    h=new Hls({enableWorker:false,enableSoftwareAES:false,backBufferLength:20,maxBufferLength:slot?.prepare?8:30,
+        maxMaxBufferLength:slot?.prepare?12:60,liveDurationInfinity:!slot,startPosition:slot?offset:-1,
         maxLiveSyncPlaybackRate:1,lowLatencyMode:false,liveSyncDurationCount:3,
         xhrSetup:x=>{x.withCredentials=false}});
     if(slot){
@@ -117,7 +137,7 @@ function start(source,programme){
     }
     h.on(Hls.Events.ERROR,(_,e)=>{errors++;fatal||=!!e.fatal;status=e.response?.code||status});
     h.on(Hls.Events.BUFFER_CODECS,(_,tracks)=>{codec=String(tracks.video?.codec||'').slice(0,24)});
-    h.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{fatal=true}));
+    if(!slot?.prepare)h.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{fatal=true}));
     h.attachMedia(v);
     h.loadSource(source);
     return true;

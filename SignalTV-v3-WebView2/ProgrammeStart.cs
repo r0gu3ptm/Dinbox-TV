@@ -36,6 +36,13 @@ internal sealed partial class DinboxPortal
             service.ToString() != station.ServiceId || StartOverItem != expected || currentReplay != null ||
             !channels.Contains(station) || secondsBack is < 0 or > 86400) return null;
         var page = generation;
+        if (pausePreparation is { } prepared)
+        {
+            if (ReferenceEquals(prepared.Point, selection) && secondsBack == 0 &&
+                await ResumePreparedAsync(prepared, station)) return prepared.Point.Item;
+            if (recovery != watch || closed || !inPlayer || generation != page || RefreshingWithVideo) return null;
+            DiscardPause("fresh-request");
+        }
         var target = expected ?? selection?.Item;
         var items = await ReadArchiveAsync(station, target, watch);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -52,10 +59,12 @@ internal sealed partial class DinboxPortal
         if (item == null || recovery != watch || generation != page || RefreshingWithVideo ||
             !inPlayer || !channels.Contains(station)) return null;
 
-        bool started = await RequestRecordingAsync(item);
+        bool resumingPause = LivePaused && ReferenceEquals(selection, PausedPoint);
+        bool started = await RequestRecordingAsync(item, waitForRecording: LivePaused);
         if (!started || closed || !inPlayer || page != generation || recovery != watch) return null;
         StartMonitoring(service, true, false, station, TuneReason.StartOver, item, secondsBack);
         resumeAt = position;
+        if (resumingPause) resumeStartup = recovery;
         if (selection != null)
             Health.Write($"archive-seek fromStart={position:F1} behindLive={UtcSeconds-selection.Timestamp:F1}");
         else Health.Write($"start-over ageSeconds={now-item.Start} backSeconds={secondsBack}");
@@ -64,7 +73,7 @@ internal sealed partial class DinboxPortal
 
     // The regular portal player issues the archive URL for this exact
     // subscribed programme. Do not construct or modify playback timestamps.
-    private Task<bool> RequestRecordingAsync(ArchiveEntry item) => RunPlayerAsync($$"""
+    private Task<bool> RequestRecordingAsync(ArchiveEntry item, int preparation = 0, bool waitForRecording = false) => RunPlayerAsync($$"""
             const id = {{service}};
             const batch = window[Symbol.for('SignalTV.archive')];
             if (activePopup() || batch?.id !== id || batch.request !== {{archiveRequest}} ||
@@ -80,6 +89,8 @@ internal sealed partial class DinboxPortal
             const allowNative = true;
             {{ConfigureLive}}
             session.programme = {{item.Id}};
+            session.preparation = {{preparation}};
+            session.waitForRecording = {{(preparation != 0 || waitForRecording ? "true" : "false")}};
             screen.setProgram(program);
             screen.playProgram(false);
             return true;

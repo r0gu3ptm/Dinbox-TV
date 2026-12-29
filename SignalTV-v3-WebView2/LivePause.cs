@@ -71,6 +71,7 @@ internal sealed partial class DinboxPortal
         heldLive = (info.Time,4,info.Width,info.Height);
         PausedPoint = new(station.Key,watch,item,point);
         Health.Write($"live-paused fromStart={point-item.Start:F1} timestamp={(stamped ? "stream" : "estimated")}");
+        _ = PreparePauseAsync(PausedPoint);
         return PausedPoint;
     }
 }
